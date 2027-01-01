@@ -311,7 +311,7 @@ public final class JmbMarket {
         return new ArrayList<>(market.values()).get(ThreadLocalRandom.current().nextInt(market.size()));
     }
     private Item item(String id) {
-        return BuiltInRegistries.ITEM.get(Identifier.parse(id));
+        return BuiltInRegistries.ITEM.getValue(Identifier.parse(id));
     }
 
     private void seedMarket() {
