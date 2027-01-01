@@ -1353,6 +1353,16 @@ public final class JmbMarket {
         Properties properties = new Properties();
         try (InputStream input = Files.newInputStream(source)) {
             properties.load(input);
+            if (properties.isEmpty()) throw new IllegalStateException("Empty economy save file");
+            String schemaText = properties.getProperty("schema");
+            if (schemaText != null) {
+                int schema = Integer.parseInt(schemaText);
+                if (schema < 1 || schema > 6) {
+                    throw new IllegalStateException("Unsupported economy save schema: " + schema);
+                }
+            } else if (!properties.containsKey("nextId") || !properties.containsKey("accounts.count")) {
+                throw new IllegalStateException("Economy save is missing its header fields");
+            }
             nextId = Long.parseLong(properties.getProperty("nextId", "1000"));
             lastMarketUpdate = Long.parseLong(properties.getProperty("lastMarketUpdate",
                     String.valueOf(System.currentTimeMillis())));
