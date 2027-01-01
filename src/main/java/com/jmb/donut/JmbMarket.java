@@ -690,21 +690,30 @@ public final class JmbMarket {
     public boolean cancelOrder(ServerPlayer player, long id) {
         Order order = orders.stream().filter(entry -> entry.id == id).findFirst().orElse(null);
         if (order == null || !ownsOrder(order, player)) return false;
-        refundOrder(order);
+        if (!refundOrder(order)) return false;
         orders.remove(order);
         save();
         return true;
     }
 
-    private void refundOrder(Order order) {
+    private boolean refundOrder(Order order) {
         double refund = Math.max(0.0, order.escrowRemaining);
-        if (isBot(order.buyer)) botMoney.merge(order.buyer, refund, Double::sum);
-        else {
+        if (isBot(order.buyer)) {
+            botMoney.merge(order.buyer, refund, Double::sum);
+        } else {
             Account buyer = accountForOrder(order);
-            if (buyer != null) buyer.balance = round(buyer.balance + refund);
+            if (buyer == null) {
+                System.err.println("[JMB DonutSMP] Keeping order #" + order.id
+                        + " because its owner account could not be resolved for an escrow refund.");
+                return false;
+            }
+            double updatedBalance = round(buyer.balance + refund);
+            if (!Double.isFinite(updatedBalance)) return false;
+            buyer.balance = updatedBalance;
         }
         order.escrowRemaining = 0;
         order.amount = 0;
+        return true;
     }
 
     private boolean expireStaleOrdersAndListings() {
@@ -713,16 +722,14 @@ public final class JmbMarket {
         // Iterator removal avoids allocating defensive-copy lists each pass.
         for (java.util.Iterator<Order> iterator = orders.iterator(); iterator.hasNext();) {
             Order order = iterator.next();
-            if (order.expiresAt > 0 && order.expiresAt <= now) {
-                refundOrder(order);
+            if (order.expiresAt > 0 && order.expiresAt <= now && refundOrder(order)) {
                 iterator.remove();
                 changed = true;
             }
         }
         for (java.util.Iterator<Listing> iterator = listings.iterator(); iterator.hasNext();) {
             Listing listing = iterator.next();
-            if (listing.expiresAt > 0 && listing.expiresAt <= now) {
-                returnListing(listing);
+            if (listing.expiresAt > 0 && listing.expiresAt <= now && returnListing(listing)) {
                 iterator.remove();
                 changed = true;
             }
@@ -730,13 +737,19 @@ public final class JmbMarket {
         return changed;
     }
 
-    private void returnListing(Listing listing) {
+    private boolean returnListing(Listing listing) {
         if (isBot(listing.seller)) {
             inventoryFor(listing.seller).merge(listing.item, listing.amount, Integer::sum);
-        } else {
-            Account seller = accountForListing(listing);
-            if (seller != null) deliver(seller.uuid, listing.item, listing.amount);
+            return true;
         }
+        Account seller = accountForListing(listing);
+        if (seller == null) {
+            System.err.println("[JMB DonutSMP] Keeping expired listing #" + listing.id
+                    + " because its owner account could not be resolved.");
+            return false;
+        }
+        deliver(seller.uuid, listing.item, listing.amount);
+        return true;
     }
 
     private void deliver(UUID owner, String itemId, int amount) {
@@ -1431,10 +1444,8 @@ public final class JmbMarket {
                         ? null : UUID.fromString(sellerUuidText);
                 Account legacySeller = sellerUuid == null && !isBot(sellerName) ? accountByName(sellerName) : null;
                 if (legacySeller != null) sellerUuid = legacySeller.uuid;
-                if (!isBot(sellerName) && (sellerUuid == null || !accounts.containsKey(sellerUuid))) {
-                    throw new IllegalStateException("Missing owner account for auction listing " + i);
-                }
-                String currentSellerName = sellerUuid == null ? sellerName : accounts.get(sellerUuid).name;
+                Account sellerAccount = sellerUuid == null ? legacySeller : accounts.get(sellerUuid);
+                String currentSellerName = sellerAccount == null ? sellerName : sellerAccount.name;
                 int amount = Integer.parseInt(properties.getProperty(key + "amount"));
                 double price = Double.parseDouble(properties.getProperty(key + "price"));
                 if (amount <= 0 || !Double.isFinite(price) || price <= 0) {
@@ -1462,9 +1473,6 @@ public final class JmbMarket {
                         ? null : UUID.fromString(buyerUuidText);
                 Account legacyBuyer = buyerUuid == null && !isBot(buyer) ? accountByName(buyer) : null;
                 if (legacyBuyer != null) buyerUuid = legacyBuyer.uuid;
-                if (!isBot(buyer) && (buyerUuid == null || !accounts.containsKey(buyerUuid))) {
-                    throw new IllegalStateException("Missing owner account for buy order " + i);
-                }
                 if (amount < 0 || !Double.isFinite(maxPrice) || maxPrice <= 0) {
                     throw new IllegalStateException("Invalid buy order at index " + i);
                 }
