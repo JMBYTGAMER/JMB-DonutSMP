@@ -739,6 +739,12 @@ public final class JmbMarket {
                 + " §7· Crate keys: §e" + account.crateKeys;
     }
 
+    public String crateText(ServerPlayer player) {
+        Account account = account(player);
+        return "§6§lJMB CRATES§r\n§7Your keys: §e" + account.crateKeys
+                + "\n§7Use /crate open to open one key. Daily rewards include one key.";
+    }
+
     public String openCrate(ServerPlayer player) {
         Account account = account(player);
         if (account.crateKeys <= 0) return "§cYou have no crate keys. Claim /daily for another key.";
