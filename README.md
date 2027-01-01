@@ -34,9 +34,15 @@ A lightweight, Donut-inspired survival economy and AI-player simulation for **Mi
 - **In-game command guide** — use `/jmb help`.
 - Five offline market traders, dynamic prices, player auctions, escrow-backed orders, jobs, daily rewards, crates, bounties, mailbox and statistics.
 
-## Version 2.2.0 stability notes\n\nThe economy save now uses schema 6. Existing schema 5 worlds load with defaults and matching name-based auction owners are upgraded to UUID ownership when possible. The loader checks key wallet, price, listing, order and mailbox fields; if a primary save is invalid, it tries the `.bak` recovery copy. This protects JMB economy data, not the entire Minecraft world or data owned by unrelated mods. Old records whose previous username no longer matches a saved account cannot always be reassigned automatically, so they are preserved rather than silently deleted.\n\n## LAN multiplayer
+## Version 2.2.0 stability notes
 
-To play with a friend, install the same Minecraft 1.21.11 Fabric setup, Fabric API and JMB DonutSMP 2.1.0 JAR on both computers. The host opens the single-player world to LAN; the friend joins from Minecraft's Multiplayer screen. Both players use the host world's one shared JMB economy and save file. A player must join the world once to create their saved account. `/pay` requires the recipient to be online; `/bal PlayerName` can display a previously saved account while that player is offline. LAN discovery still depends on both computers being on a network that allows local connections and the host's firewall.
+The economy save now uses schema 6. Existing schema 5 worlds load with defaults and matching name-based auction owners are upgraded to UUID ownership when possible. The loader checks key wallet, price, listing, order and mailbox fields; if a primary save is invalid, it tries the `.bak` recovery copy. This protects JMB economy data, not the entire Minecraft world or data owned by unrelated mods. Old records whose previous username no longer matches a saved account cannot always be reassigned automatically, so they are preserved rather than silently deleted. The economy manager also clears its in-memory state when a different single-player world is opened, preventing data from leaking between worlds.
+
+Auction and buy-order expiry is checked when matching, not only when the once-per-minute cleanup runs. Open listings/orders reduce their market pressure when filled, cancelled or expired.
+
+## LAN multiplayer
+
+To play with a friend, install the same Minecraft 1.21.11 Fabric setup, Fabric API and JMB DonutSMP 2.2.0 JAR on both computers. The host opens the single-player world to LAN; the friend joins from Minecraft's Multiplayer screen. Both players use the host world's one shared JMB economy and save file. A player must join the world once to create their saved account. `/pay` requires the recipient to be online; `/bal PlayerName` can display a previously saved account while that player is offline. LAN discovery still depends on both computers being on a network that allows local connections and the host's firewall.
 
 ## AI player behaviour — important detail
 
