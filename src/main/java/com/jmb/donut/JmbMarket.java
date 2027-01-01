@@ -867,7 +867,7 @@ public final class JmbMarket {
         market.values().stream()
                 .sorted(Comparator.comparingLong((MarketItem item) -> item.volume).reversed()
                         .thenComparing(item -> item.id))
-                .limit(24)
+                .limit(36)
                 .forEach(item -> text.append("§e").append(shortId(item.id))
                         .append(" §a$").append(money(item.price))
                         .append(" §7(").append(trendText(item.trend())).append("§7)")
@@ -1359,6 +1359,48 @@ public final class JmbMarket {
         put("minecraft:golden_carrot", 35.0);
         put("minecraft:phantom_membrane", 110.0);
         put("minecraft:prismarine_shard", 16.0);
+
+        // Building, mining, farming and mob-drop staples for a fuller SMP economy.
+        put("minecraft:oak_log", 8.0);
+        put("minecraft:spruce_log", 7.0);
+        put("minecraft:birch_log", 7.0);
+        put("minecraft:jungle_log", 9.0);
+        put("minecraft:acacia_log", 7.0);
+        put("minecraft:dark_oak_log", 9.0);
+        put("minecraft:mangrove_log", 8.0);
+        put("minecraft:cherry_log", 8.0);
+        put("minecraft:oak_planks", 2.0);
+        put("minecraft:spruce_planks", 2.0);
+        put("minecraft:stone", 2.0);
+        put("minecraft:deepslate", 2.5);
+        put("minecraft:dirt", 0.5);
+        put("minecraft:sand", 1.0);
+        put("minecraft:gravel", 1.2);
+        put("minecraft:glass", 5.0);
+        put("minecraft:clay_ball", 3.0);
+        put("minecraft:terracotta", 7.0);
+        put("minecraft:copper_ingot", 18.0);
+        put("minecraft:raw_iron", 28.0);
+        put("minecraft:raw_gold", 55.0);
+        put("minecraft:raw_copper", 7.0);
+        put("minecraft:melon_slice", 2.0);
+        put("minecraft:pumpkin", 8.0);
+        put("minecraft:beetroot", 4.0);
+        put("minecraft:beetroot_seeds", 2.0);
+        put("minecraft:wheat_seeds", 2.0);
+        put("minecraft:feather", 3.0);
+        put("minecraft:arrow", 4.0);
+        put("minecraft:beef", 6.0);
+        put("minecraft:cooked_beef", 10.0);
+        put("minecraft:porkchop", 6.0);
+        put("minecraft:cooked_porkchop", 10.0);
+        put("minecraft:chicken", 5.0);
+        put("minecraft:cooked_chicken", 8.0);
+        put("minecraft:magma_cream", 80.0);
+        put("minecraft:wither_skeleton_skull", 2200.0);
+        put("minecraft:chorus_fruit", 15.0);
+        put("minecraft:bamboo", 3.0);
+        put("minecraft:tnt", 120.0);
     }
 
     private void put(String id, double basePrice) {
