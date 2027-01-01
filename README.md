@@ -1,8 +1,18 @@
 # JMB DonutSMP Offline
 
+## Version 2.0.0 — safer updates and persistent data
+
+- Keeps the existing world data file name `jmb_donutsmp.properties` so updates can read the same economy, player accounts, auctions, orders, mailbox, bounties and AI progress.
+- Adds a rolling automatic save copy at `jmb_donutsmp.properties.bak` before replacing the current data file.
+- Writes the new data to a temporary file and uses an atomic replacement when the filesystem supports it.
+- Advances the data schema while keeping older properties optional/defaulted, so missing fields in older saves receive safe defaults.
+- Optimizes trader item reservation indexing and expiry iteration to reduce repeated scans and temporary allocations.
+
+**Normal mod updates:** stop Minecraft/server cleanly, replace the old JAR with the new JAR, and launch the same world. Do not delete the world folder or `jmb_donutsmp.properties`. The mod keeps its data file in place and automatically maintains a rolling recovery copy. No manual data migration step is intended for compatible future releases. Automatic recovery is not a substitute for a full world backup against disk failure, unrelated mods, or Minecraft world corruption.
+
 A lightweight, Donut-inspired survival economy and AI-player simulation for **Minecraft Java 1.21.11 + Fabric**. Built to avoid unnecessary work on low-memory computers and to run completely offline.
 
-## What's new in 1.4.1
+## What's included in 2.0.0
 
 - **Styled tab list** — JMB header and footer, real-player count, and four clearly labelled AI survivor profiles.
 - **AI survivor progression** — Miner, Farmer, Hunter and Explorer profiles gather role-based resources, level up, keep loot and occasionally sell common supplies.
@@ -53,12 +63,12 @@ The mod's own work is kept small, but **no mod can guarantee smooth Minecraft pe
 
 1. Install Fabric Loader for Minecraft 1.21.11.
 2. Install the matching Fabric API.
-3. Put `jmb-donutsmp-offline-1.4.1.jar` in your Fabric `mods` folder.
+3. Put `jmb-donutsmp-offline-2.0.0.jar` in your Fabric `mods` folder.
 4. Launch the world or server.
 
 For a single-player world, put the mod in your local instance's `mods` folder. For a dedicated server, put it in the server's `mods` folder. The dashboard and tab list are server-driven; no separate client companion mod is required.
 
-**Before updating an existing world:** make a backup first. The economy, AI progression and loot are stored in `jmb_donutsmp.properties` in the world folder.
+**Update procedure:** stop the game/server cleanly, remove the previous JMB DonutSMP JAR, place the new JAR in `mods`, and launch the same world. Keep `jmb_donutsmp.properties` in the world folder; the mod automatically preserves a rolling `.bak` copy when it saves. Compatible updates do not require a manual migration.
 
 ## Main commands
 
@@ -116,6 +126,6 @@ The remapped mod JAR is created in `build/libs/`.
 - All AI profiles and traders run locally; no API key, internet connection, online LLM, or external server is needed.
 - AI profiles are lightweight tab-list entries plus persistent simulation data, not world entities.
 - The interactive dashboard is a styled clickable chat menu, not a custom inventory GUI.
-- CI confirms compilation and artifact creation. Always test in a backed-up Minecraft world before using it on a long-running save.
+- CI confirms compilation and artifact creation. CI confirms compilation and artifact creation, not runtime correctness. The automatic rolling data copy protects the mod's economy file from many interrupted-save failures, but cannot protect the entire Minecraft world from unrelated corruption or hardware failure.
 
 Repository: https://github.com/JMBYTGAMER/JMB-DonutSMP
