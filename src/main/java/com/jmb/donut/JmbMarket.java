@@ -1303,7 +1303,6 @@ public final class JmbMarket {
                 mailbox.add(new MailEntry(player.getUUID(), itemId, stack.getCount()));
                 remaining -= stack.getCount();
             }
-            if (inserted == 0 && !stack.isEmpty()) break;
         }
     }
 
