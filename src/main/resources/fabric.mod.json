@@ -3,7 +3,7 @@
   "id": "jmb_donutsmp",
   "version": "${version}",
   "name": "JMB DonutSMP Offline",
-  "description": "A LAN/offline Donut-style survival economy with bots, AH, orders and dynamic prices.",
+  "description": "Offline survival economy with autonomous trader agents, escrowed auctions, buy orders, dynamic prices and persistent mail.",
   "authors": ["JMB"],
   "environment": "*",
   "entrypoints": {
