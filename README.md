@@ -24,6 +24,7 @@ A lightweight, Donut-inspired survival economy and AI-player simulation for **Mi
 - **Stable player ownership** — new auction listings and buy orders store player UUIDs, so name changes no longer strand new records. Older name-based records are migrated where the saved account name still matches.
 - **Automatic save recovery** — if the main economy file cannot be parsed, the mod tries the rolling `.bak` copy and restores it. Invalid data is checked before it can enter the economy.
 - **Safer mailbox** — unregistered items are kept in the mailbox instead of being deleted, so installing their content mod later can make them claimable.
+- **Safe shop delivery** — purchases that do not fit in a full inventory are moved to the JMB mailbox instead of being dropped into the world.
 - **Better auction house** — `/ah search <item>` filters listings; views show time remaining, and `/ah mine` and `/orders mine` show your own listings and escrow-backed orders.
 - **Flexible prices** — auction prices, order limits, bounties and admin money commands accept `k`, `m` and `b` suffixes such as `500k`, `1m` and `2.5m`.
 - **Live dashboard and tab polish** — the dashboard shows online players, live listings and buy orders; the TAB footer has clearer survival/economy shortcuts.
