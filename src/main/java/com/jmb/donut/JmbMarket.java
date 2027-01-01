@@ -470,7 +470,9 @@ public final class JmbMarket {
             changed = true;
         }
         int delivered = claimMailbox(player);
-        if (changed || delivered > 0) save();
+        // claimMailbox persists successful deliveries itself; only save here for a
+        // newly-created or renamed account when no items were delivered.
+        if (changed && delivered == 0) save();
     }
 
     public Account account(ServerPlayer player) {
@@ -713,10 +715,6 @@ public final class JmbMarket {
     }
 
     private boolean refundOrder(Order order) {
-        if (order.amount > 0) {
-            MarketItem item = marketItem(order.item);
-            item.demand = Math.max(0.0, item.demand - order.amount);
-        }
         double refund = Math.max(0.0, order.escrowRemaining);
         if (isBot(order)) {
             botMoney.merge(order.buyer, refund, Double::sum);
@@ -730,6 +728,10 @@ public final class JmbMarket {
             double updatedBalance = round(buyer.balance + refund);
             if (!Double.isFinite(updatedBalance)) return false;
             buyer.balance = updatedBalance;
+        }
+        if (order.amount > 0) {
+            MarketItem item = marketItem(order.item);
+            item.demand = Math.max(0.0, item.demand - order.amount);
         }
         order.escrowRemaining = 0;
         order.amount = 0;
@@ -758,23 +760,23 @@ public final class JmbMarket {
     }
 
     private boolean returnListing(Listing listing) {
-        MarketItem marketItem = marketItem(listing.item);
-        marketItem.supply = Math.max(0.0, marketItem.supply - listing.amount);
         if (isBot(listing)) {
             inventoryFor(listing.seller).merge(listing.item, listing.amount, Integer::sum);
-            return true;
-        }
-        UUID ownerId = listing.sellerUuid;
-        if (ownerId == null) {
-            Account seller = accountByName(listing.seller);
-            if (seller == null) {
-                System.err.println("[JMB DonutSMP] Keeping expired legacy listing #" + listing.id
-                        + " because its old username cannot be mapped to an account.");
-                return false;
+        } else {
+            UUID ownerId = listing.sellerUuid;
+            if (ownerId == null) {
+                Account seller = accountByName(listing.seller);
+                if (seller == null) {
+                    System.err.println("[JMB DonutSMP] Keeping expired legacy listing #" + listing.id
+                            + " because its old username cannot be mapped to an account.");
+                    return false;
+                }
+                ownerId = seller.uuid;
             }
-            ownerId = seller.uuid;
+            deliver(ownerId, listing.item, listing.amount);
         }
-        deliver(ownerId, listing.item, listing.amount);
+        MarketItem marketItem = marketItem(listing.item);
+        marketItem.supply = Math.max(0.0, marketItem.supply - listing.amount);
         return true;
     }
 
