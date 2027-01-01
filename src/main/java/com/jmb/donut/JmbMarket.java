@@ -552,6 +552,9 @@ public final class JmbMarket {
     }
 
     public long list(ServerPlayer player, String requestedItem, int amount, double price) {
+        if (listings.size() >= MAX_ACTIVE_LISTINGS) {
+            throw new IllegalArgumentException("The auction house is full. Try again after a listing expires or sells.");
+        }
         String itemId = normalizeItemId(requestedItem);
         Item item = item(itemId);
         if (item == null || amount <= 0 || amount > 2304 || !Double.isFinite(price) || price <= 0) {
@@ -623,6 +626,9 @@ public final class JmbMarket {
     }
 
     public long createOrder(ServerPlayer player, String requestedItem, int amount, double maxPrice) {
+        if (orders.size() >= MAX_ACTIVE_ORDERS) {
+            throw new IllegalArgumentException("The order book is full. Cancel or wait for an order to expire.");
+        }
         String itemId = normalizeItemId(requestedItem);
         if (item(itemId) == null || amount <= 0 || amount > 2304
                 || !Double.isFinite(maxPrice) || maxPrice <= 0) {
@@ -1118,6 +1124,12 @@ public final class JmbMarket {
         put("minecraft:potato", 3.0);
         put("minecraft:sugar_cane", 4.0);
         put("minecraft:apple", 7.0);
+        put("minecraft:bread", 18.0);
+        put("minecraft:baked_potato", 12.0);
+        put("minecraft:golden_apple", 900.0);
+        put("minecraft:golden_carrot", 35.0);
+        put("minecraft:phantom_membrane", 110.0);
+        put("minecraft:prismarine_shard", 16.0);
     }
 
     private void put(String id, double basePrice) {
@@ -1152,6 +1164,23 @@ public final class JmbMarket {
                 for (MarketItem item : market.values()) {
                     String key = "botstock." + trader.name + "." + item.id;
                     if (properties.containsKey(key)) inventory.put(item.id, Integer.parseInt(properties.getProperty(key)));
+                }
+            }
+
+            int aiPlayerCount = Integer.parseInt(properties.getProperty("aiPlayers.count", "0"));
+            for (int i = 0; i < Math.min(aiPlayerCount, aiPlayers.size()); i++) {
+                OfflinePlayerAI ai = aiPlayers.get(i);
+                String key = "aiPlayer." + i + ".";
+                ai.experience = Long.parseLong(properties.getProperty(key + "experience", "0"));
+                ai.actions = Long.parseLong(properties.getProperty(key + "actions", "0"));
+                ai.rareLootFinds = Long.parseLong(properties.getProperty(key + "rareLootFinds", "0"));
+                ai.balance = Double.parseDouble(properties.getProperty(key + "balance", "1000"));
+                int lootCount = Integer.parseInt(properties.getProperty(key + "loot.count", "0"));
+                for (int lootIndex = 0; lootIndex < lootCount; lootIndex++) {
+                    String lootKey = key + "loot." + lootIndex + ".";
+                    String itemId = properties.getProperty(lootKey + "item");
+                    int amount = Integer.parseInt(properties.getProperty(lootKey + "amount", "0"));
+                    if (itemId != null && amount > 0) ai.collect(itemId, amount);
                 }
             }
 
@@ -1236,7 +1265,7 @@ public final class JmbMarket {
     private void save() {
         if (saveFile == null) return;
         Properties properties = new Properties();
-        properties.setProperty("schema", "3");
+        properties.setProperty("schema", "4");
         properties.setProperty("nextId", String.valueOf(nextId));
         properties.setProperty("lastMarketUpdate", String.valueOf(lastMarketUpdate));
         properties.setProperty("lastPriceUpdate", String.valueOf(lastPriceUpdate));
@@ -1254,6 +1283,25 @@ public final class JmbMarket {
             properties.setProperty("botmoney." + trader.name, String.valueOf(botMoney.getOrDefault(trader.name, 1_000_000.0)));
             for (Map.Entry<String, Integer> stock : inventoryFor(trader.name).entrySet()) {
                 properties.setProperty("botstock." + trader.name + "." + stock.getKey(), String.valueOf(stock.getValue()));
+            }
+        }
+
+        properties.setProperty("aiPlayers.count", String.valueOf(aiPlayers.size()));
+        for (int i = 0; i < aiPlayers.size(); i++) {
+            OfflinePlayerAI ai = aiPlayers.get(i);
+            String key = "aiPlayer." + i + ".";
+            properties.setProperty(key + "name", ai.name);
+            properties.setProperty(key + "role", ai.role.name());
+            properties.setProperty(key + "experience", String.valueOf(ai.experience));
+            properties.setProperty(key + "actions", String.valueOf(ai.actions));
+            properties.setProperty(key + "rareLootFinds", String.valueOf(ai.rareLootFinds));
+            properties.setProperty(key + "balance", String.valueOf(ai.balance));
+            properties.setProperty(key + "loot.count", String.valueOf(ai.inventory.size()));
+            int lootIndex = 0;
+            for (Map.Entry<String, Integer> loot : ai.inventory.entrySet()) {
+                String lootKey = key + "loot." + lootIndex++ + ".";
+                properties.setProperty(lootKey + "item", loot.getKey());
+                properties.setProperty(lootKey + "amount", String.valueOf(loot.getValue()));
             }
         }
 
