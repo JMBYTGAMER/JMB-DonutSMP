@@ -3,6 +3,7 @@ package com.jmb.donut;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.server.level.ServerPlayer;
@@ -119,7 +120,7 @@ public final class JmbMenus {
     }
 
     private static void helpRow(ServerPlayer player, String section, String description, String command, int color) {
-        Component prefix = Component.literal(" " + section + "  ")
+        MutableComponent prefix = Component.literal(" " + section + "  ")
                 .withStyle(Style.EMPTY.withColor(TextColor.fromRgb(color)).withBold(true));
         if (command.contains("<") || command.contains("[") || command.equals("/sellall")) {
             player.sendSystemMessage(prefix.append(Component.literal(description + "  " + command)
