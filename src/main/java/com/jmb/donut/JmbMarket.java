@@ -23,6 +23,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.concurrent.ThreadLocalRandom;
 
 public final class JmbMarket {
@@ -37,6 +39,7 @@ public final class JmbMarket {
     private final List<Listing> listings = new ArrayList<>();
     private final List<Order> orders = new ArrayList<>();
     private final List<MailEntry> mailbox = new ArrayList<>();
+    private final Map<UUID, Double> bounties = new HashMap<>();
     private final Map<String, Double> botMoney = new HashMap<>();
     private final Map<String, Map<String, Integer>> botInventory = new HashMap<>();
     private final List<OfflineTraderAI> traders = List.of(
@@ -210,14 +213,18 @@ public final class JmbMarket {
                     botMoney.merge(order.buyer, refund, Double::sum);
                     inventoryFor(order.buyer).merge(order.item, quantity, Integer::sum);
                 } else {
-                    buyerAccount.balance += refund;
+                    buyerAccount.balance = round(buyerAccount.balance + refund);
+                    buyerAccount.totalSpent = round(buyerAccount.totalSpent + total);
+                    buyerAccount.trades++;
                     deliver(buyerAccount.uuid, order.item, quantity);
                 }
 
                 if (isBot(best.seller)) {
                     botMoney.merge(best.seller, total, Double::sum);
                 } else {
-                    sellerAccount.balance += total;
+                    sellerAccount.balance = round(sellerAccount.balance + total);
+                    sellerAccount.totalEarned = round(sellerAccount.totalEarned + total);
+                    sellerAccount.trades++;
                 }
 
                 order.amount -= quantity;
@@ -257,11 +264,16 @@ public final class JmbMarket {
 
     public void pay(ServerPlayer from, ServerPlayer to, double amount) {
         if (!Double.isFinite(amount) || amount <= 0) throw new IllegalArgumentException("Enter a valid amount.");
+        if (from.getUUID().equals(to.getUUID())) throw new IllegalArgumentException("You cannot pay yourself.");
         Account sender = account(from);
         Account receiver = account(to);
         if (sender.balance < amount) throw new IllegalArgumentException("Insufficient funds.");
         sender.balance = round(sender.balance - amount);
         receiver.balance = round(receiver.balance + amount);
+        sender.totalSpent = round(sender.totalSpent + amount);
+        receiver.totalEarned = round(receiver.totalEarned + amount);
+        sender.trades++;
+        receiver.trades++;
         save();
     }
 
@@ -277,13 +289,57 @@ public final class JmbMarket {
         }
         if (held.getCount() < amount) throw new IllegalArgumentException("You are not holding that many items.");
 
-        MarketItem marketItem = marketItem(itemId);
-        double payout = round(marketItem.price * amount * SELL_PAYOUT);
         held.shrink(amount);
-        account(player).balance = round(account(player).balance + payout);
-        marketItem.supply += amount;
+        double payout = creditSale(account(player), itemId, amount);
         save();
         return payout;
+    }
+
+    public double sellAll(ServerPlayer player) {
+        Account seller = account(player);
+        double total = 0.0;
+        int totalItems = 0;
+        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+            ItemStack stack = player.getInventory().getItem(slot);
+            if (stack.isEmpty()) continue;
+            String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+            if (!market.containsKey(itemId)) continue;
+            int amount = stack.getCount();
+            ItemStack removed = player.getInventory().removeItem(slot, amount);
+            if (removed.isEmpty()) continue;
+            total += creditSale(seller, itemId, removed.getCount());
+            totalItems += removed.getCount();
+        }
+        if (totalItems == 0) throw new IllegalArgumentException("You have no supported market items in your inventory.");
+        save();
+        return round(total);
+    }
+
+    private double creditSale(Account seller, String itemId, int amount) {
+        MarketItem item = marketItem(itemId);
+        double basePayout = item.price * amount * SELL_PAYOUT;
+        boolean jobMatch = jobMatches(seller.job, itemId);
+        double multiplier = jobMatch ? 1.0 + Math.min(0.25, seller.jobLevel() * 0.01) : 1.0;
+        double payout = round(basePayout * multiplier);
+        seller.balance = round(seller.balance + payout);
+        seller.totalEarned = round(seller.totalEarned + payout);
+        seller.trades++;
+        seller.jobXp += jobMatch ? amount : Math.max(1, amount / 8);
+        item.supply += amount;
+        item.recordTrade(amount);
+        return payout;
+    }
+
+    public double worthInHand(ServerPlayer player) {
+        ItemStack held = player.getMainHandItem();
+        if (held.isEmpty()) return 0.0;
+        String itemId = BuiltInRegistries.ITEM.getKey(held.getItem()).toString();
+        MarketItem marketItem = market.get(itemId);
+        if (marketItem == null) return 0.0;
+        Account seller = account(player);
+        double multiplier = jobMatches(seller.job, itemId)
+                ? 1.0 + Math.min(0.25, seller.jobLevel() * 0.01) : 1.0;
+        return round(marketItem.price * held.getCount() * SELL_PAYOUT * multiplier);
     }
 
     public double shopBuy(ServerPlayer player, String requestedItem, int amount) {
@@ -297,6 +353,8 @@ public final class JmbMarket {
         if (buyer.balance < total) throw new IllegalArgumentException("Insufficient balance.");
 
         buyer.balance = round(buyer.balance - total);
+        buyer.totalSpent = round(buyer.totalSpent + total);
+        buyer.trades++;
         giveItems(player, item, amount);
         marketItem.demand += amount;
         marketItem.recordTrade(amount);
@@ -346,8 +404,14 @@ public final class JmbMarket {
         if (item == null) return false;
 
         buyer.balance = round(buyer.balance - total);
+        buyer.totalSpent = round(buyer.totalSpent + total);
+        buyer.trades++;
         if (isBot(listing.seller)) botMoney.merge(listing.seller, total, Double::sum);
-        else seller.balance = round(seller.balance + total);
+        else {
+            seller.balance = round(seller.balance + total);
+            seller.totalEarned = round(seller.totalEarned + total);
+            seller.trades++;
+        }
 
         listing.amount -= quantity;
         deliver(player.getUUID(), listing.item, quantity);
@@ -591,6 +655,165 @@ public final class JmbMarket {
         save();
     }
 
+    public boolean claimDaily(ServerPlayer player) {
+        Account account = account(player);
+        long today = LocalDate.now(ZoneOffset.UTC).toEpochDay();
+        if (account.lastDailyDay == today) return false;
+        account.dailyStreak = account.lastDailyDay == today - 1 ? account.dailyStreak + 1 : 1;
+        account.lastDailyDay = today;
+        double reward = 250.0 + Math.min(250.0, Math.max(0, account.dailyStreak - 1) * 25.0);
+        account.balance = round(account.balance + reward);
+        account.totalEarned = round(account.totalEarned + reward);
+        account.crateKeys++;
+        save();
+        player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+                "§6Daily reward: §a$" + money(reward) + " §7· streak §e" + account.dailyStreak
+                        + " §7· +1 crate key"));
+        return true;
+    }
+
+    public String dailyText(ServerPlayer player) {
+        Account account = account(player);
+        long today = LocalDate.now(ZoneOffset.UTC).toEpochDay();
+        if (account.lastDailyDay == today) {
+            return "§6§lDAILY REWARD§r\n§aAlready claimed today. §7Current streak: §e" + account.dailyStreak;
+        }
+        int nextStreak = account.lastDailyDay == today - 1 ? account.dailyStreak + 1 : 1;
+        double reward = 250.0 + Math.min(250.0, Math.max(0, nextStreak - 1) * 25.0);
+        return "§6§lDAILY REWARD§r\n§7Next reward: §a$" + money(reward)
+                + " §7+ §e1 crate key\n§7Current streak: §e" + account.dailyStreak
+                + "\n§7Use /daily to claim.";
+    }
+
+    public String chooseJob(ServerPlayer player, String requestedJob) {
+        String job = requestedJob.toLowerCase(Locale.ROOT);
+        if (!List.of("miner", "farmer", "hunter", "trader").contains(job)) {
+            throw new IllegalArgumentException("Choose miner, farmer, hunter or trader.");
+        }
+        Account account = account(player);
+        if (account.job.equals(job)) return "§eYou already work as a " + job + ".";
+        if (!account.job.equals("none")) {
+            if (account.balance < 250.0) throw new IllegalArgumentException("Changing jobs costs $250.");
+            account.balance = round(account.balance - 250.0);
+            account.totalSpent = round(account.totalSpent + 250.0);
+        }
+        account.job = job;
+        save();
+        return "§aYour job is now §e" + job + "§a. Earn job XP by selling matching items.";
+    }
+
+    public String jobText(ServerPlayer player) {
+        Account account = account(player);
+        double bonus = Math.min(25.0, account.jobLevel());
+        return "§6§lJMB JOBS§r\n§7Current job: §e" + account.job
+                + "\n§7Level: §e" + account.jobLevel() + " §7· XP: §f" + account.jobXp
+                + "\n§7Current matching-sale bonus: §a" + String.format(Locale.US, "%.0f", bonus) + "%"
+                + "\n§8Jobs: miner, farmer, hunter, trader. Change jobs for $250.";
+    }
+
+    private boolean jobMatches(String job, String itemId) {
+        String id = shortId(itemId);
+        return switch (job) {
+            case "miner" -> id.contains("ore") || List.of("diamond", "emerald", "iron_ingot", "gold_ingot",
+                    "copper_ingot", "coal", "redstone", "lapis_lazuli", "quartz", "amethyst_shard",
+                    "ancient_debris", "netherite_scrap", "netherite_ingot", "cobblestone", "obsidian").contains(id);
+            case "farmer" -> List.of("wheat", "carrot", "potato", "beetroot", "melon_slice", "pumpkin",
+                    "sugar_cane", "cactus", "apple", "bread", "hay_block", "baked_potato").contains(id);
+            case "hunter" -> List.of("rotten_flesh", "bone", "string", "gunpowder", "spider_eye",
+                    "ender_pearl", "slime_ball", "leather", "blaze_rod", "blaze_powder", "ghast_tear").contains(id);
+            case "trader" -> true;
+            default -> false;
+        };
+    }
+
+    public String statsText(ServerPlayer player) {
+        Account account = account(player);
+        return "§6§l" + account.name.toUpperCase(Locale.ROOT) + " PROFILE§r\n"
+                + "§7Balance: §a$" + money(account.balance)
+                + "\n§7Earned: §a$" + money(account.totalEarned)
+                + " §7· Spent: §c$" + money(account.totalSpent)
+                + "\n§7Trades: §e" + account.trades
+                + "\n§7Job: §e" + account.job + " §7(level " + account.jobLevel() + ")"
+                + "\n§7Player kills: §c" + account.kills + " §7· Deaths: §f" + account.deaths
+                + "\n§7Daily streak: §e" + account.dailyStreak
+                + " §7· Crate keys: §e" + account.crateKeys;
+    }
+
+    public String openCrate(ServerPlayer player) {
+        Account account = account(player);
+        if (account.crateKeys <= 0) return "§cYou have no crate keys. Claim /daily for another key.";
+        account.crateKeys--;
+        int roll = ThreadLocalRandom.current().nextInt(100);
+        String reward;
+        if (roll < 50) {
+            double cash = ThreadLocalRandom.current().nextInt(100, 351);
+            account.balance = round(account.balance + cash);
+            account.totalEarned = round(account.totalEarned + cash);
+            reward = "§a$" + money(cash);
+        } else {
+            String itemId;
+            int amount;
+            if (roll < 78) { itemId = "minecraft:diamond"; amount = ThreadLocalRandom.current().nextInt(1, 4); }
+            else if (roll < 90) { itemId = "minecraft:emerald"; amount = ThreadLocalRandom.current().nextInt(3, 9); }
+            else if (roll < 97) { itemId = "minecraft:shulker_shell"; amount = 1; }
+            else { itemId = "minecraft:netherite_scrap"; amount = 1; }
+            deliver(player.getUUID(), itemId, amount);
+            claimMailbox(player);
+            reward = "§e" + amount + "x " + shortId(itemId);
+        }
+        save();
+        return "§6§lCRATE OPENED! §rYou won " + reward + "§r.";
+    }
+
+    public void placeBounty(ServerPlayer issuer, ServerPlayer target, double amount) {
+        if (issuer.getUUID().equals(target.getUUID())) throw new IllegalArgumentException("You cannot place a bounty on yourself.");
+        if (!Double.isFinite(amount) || amount < 10.0 || amount > 1_000_000.0) {
+            throw new IllegalArgumentException("Bounties must be between $10 and $1,000,000.");
+        }
+        Account from = account(issuer);
+        if (from.balance < amount) throw new IllegalArgumentException("Insufficient balance.");
+        from.balance = round(from.balance - amount);
+        from.totalSpent = round(from.totalSpent + amount);
+        bounties.merge(target.getUUID(), amount, Double::sum);
+        account(target);
+        save();
+    }
+
+    public String bountyText() {
+        StringBuilder text = new StringBuilder("§6§lJMB BOUNTIES§r\n");
+        if (bounties.isEmpty()) return text.append("§7No active player bounties.").toString();
+        bounties.entrySet().stream().sorted(Map.Entry.<UUID, Double>comparingByValue().reversed())
+                .limit(15).forEach(entry -> {
+                    Account target = accounts.get(entry.getKey());
+                    String name = target == null ? entry.getKey().toString().substring(0, 8) : target.name;
+                    text.append("§e").append(name).append(" §7— §c$").append(money(entry.getValue())).append("\n");
+                });
+        return text.toString();
+    }
+
+    public double onPlayerKill(ServerPlayer killer, ServerPlayer victim) {
+        if (killer.getUUID().equals(victim.getUUID())) return 0.0;
+        Account hunter = account(killer);
+        Account target = account(victim);
+        hunter.kills++;
+        target.deaths++;
+        double reward = bounties.getOrDefault(victim.getUUID(), 0.0);
+        if (reward > 0.0) {
+            bounties.remove(victim.getUUID());
+            hunter.balance = round(hunter.balance + reward);
+            hunter.totalEarned = round(hunter.totalEarned + reward);
+            hunter.trades++;
+            killer.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+                    "§6BOUNTY CLAIMED! §a+$" + money(reward) + " §7for eliminating " + victim.getScoreboardName() + "."));
+        }
+        save();
+        return reward;
+    }
+
+    public String bountyOf(ServerPlayer player) {
+        return "§7Your current bounty: §c$" + money(bounties.getOrDefault(player.getUUID(), 0.0));
+    }
+
     public void setPrice(String requestedItem, double price) {
         if (!Double.isFinite(price) || price <= 0) throw new IllegalArgumentException("Price must be positive.");
         MarketItem item = marketItem(normalizeItemId(requestedItem));
@@ -682,6 +905,21 @@ public final class JmbMarket {
         put("minecraft:shulker_shell", 1200.0);
         put("minecraft:netherite_ingot", 9800.0);
         put("minecraft:elytra", 18000.0);
+        put("minecraft:totem_of_undying", 2600.0);
+        put("minecraft:enchanted_golden_apple", 4200.0);
+        put("minecraft:trident", 7200.0);
+        put("minecraft:beacon", 5200.0);
+        put("minecraft:nether_star", 2400.0);
+        put("minecraft:ghast_tear", 180.0);
+        put("minecraft:spider_eye", 8.0);
+        put("minecraft:rotten_flesh", 2.0);
+        put("minecraft:bone", 5.0);
+        put("minecraft:string", 6.0);
+        put("minecraft:wheat", 5.0);
+        put("minecraft:carrot", 4.0);
+        put("minecraft:potato", 3.0);
+        put("minecraft:sugar_cane", 4.0);
+        put("minecraft:apple", 7.0);
     }
 
     private void put(String id, double basePrice) {
@@ -725,6 +963,28 @@ public final class JmbMarket {
                 UUID uuid = UUID.fromString(properties.getProperty(key + "uuid"));
                 accounts.put(uuid, new Account(uuid, properties.getProperty(key + "name", "Player"),
                         Double.parseDouble(properties.getProperty(key + "balance", "1000"))));
+            }
+
+            for (Account account : accounts.values()) {
+                String key = "player." + account.uuid + ".";
+                account.job = properties.getProperty(key + "job", "none");
+                account.jobXp = Long.parseLong(properties.getProperty(key + "jobXp", "0"));
+                account.totalEarned = Double.parseDouble(properties.getProperty(key + "earned", "0"));
+                account.totalSpent = Double.parseDouble(properties.getProperty(key + "spent", "0"));
+                account.trades = Long.parseLong(properties.getProperty(key + "trades", "0"));
+                account.kills = Integer.parseInt(properties.getProperty(key + "kills", "0"));
+                account.deaths = Integer.parseInt(properties.getProperty(key + "deaths", "0"));
+                account.lastDailyDay = Long.parseLong(properties.getProperty(key + "dailyDay", "-1"));
+                account.dailyStreak = Integer.parseInt(properties.getProperty(key + "dailyStreak", "0"));
+                account.crateKeys = Integer.parseInt(properties.getProperty(key + "crateKeys", "0"));
+            }
+
+            int bountyCount = Integer.parseInt(properties.getProperty("bounties.count", "0"));
+            for (int i = 0; i < bountyCount; i++) {
+                String key = "bounty." + i + ".";
+                UUID target = UUID.fromString(properties.getProperty(key + "target"));
+                double amount = Double.parseDouble(properties.getProperty(key + "amount", "0"));
+                if (amount > 0) bounties.put(target, amount);
             }
 
             int listingCount = Integer.parseInt(properties.getProperty("listings.count", "0"));
@@ -778,7 +1038,7 @@ public final class JmbMarket {
     private void save() {
         if (saveFile == null) return;
         Properties properties = new Properties();
-        properties.setProperty("schema", "2");
+        properties.setProperty("schema", "3");
         properties.setProperty("nextId", String.valueOf(nextId));
         properties.setProperty("lastMarketUpdate", String.valueOf(lastMarketUpdate));
         properties.setProperty("lastPriceUpdate", String.valueOf(lastPriceUpdate));
@@ -806,6 +1066,25 @@ public final class JmbMarket {
             properties.setProperty(key + "uuid", account.uuid.toString());
             properties.setProperty(key + "name", account.name);
             properties.setProperty(key + "balance", String.valueOf(account.balance));
+            String playerKey = "player." + account.uuid + ".";
+            properties.setProperty(playerKey + "job", account.job);
+            properties.setProperty(playerKey + "jobXp", String.valueOf(account.jobXp));
+            properties.setProperty(playerKey + "earned", String.valueOf(account.totalEarned));
+            properties.setProperty(playerKey + "spent", String.valueOf(account.totalSpent));
+            properties.setProperty(playerKey + "trades", String.valueOf(account.trades));
+            properties.setProperty(playerKey + "kills", String.valueOf(account.kills));
+            properties.setProperty(playerKey + "deaths", String.valueOf(account.deaths));
+            properties.setProperty(playerKey + "dailyDay", String.valueOf(account.lastDailyDay));
+            properties.setProperty(playerKey + "dailyStreak", String.valueOf(account.dailyStreak));
+            properties.setProperty(playerKey + "crateKeys", String.valueOf(account.crateKeys));
+        }
+
+        properties.setProperty("bounties.count", String.valueOf(bounties.size()));
+        int bountyIndex = 0;
+        for (Map.Entry<UUID, Double> bounty : bounties.entrySet()) {
+            String key = "bounty." + bountyIndex++ + ".";
+            properties.setProperty(key + "target", bounty.getKey().toString());
+            properties.setProperty(key + "amount", String.valueOf(bounty.getValue()));
         }
 
         properties.setProperty("listings.count", String.valueOf(listings.size()));
