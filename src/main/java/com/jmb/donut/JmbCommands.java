@@ -305,11 +305,17 @@ public final class JmbCommands {
                 })
                 .then(Commands.literal("set")
                 .then(Commands.argument("player", net.minecraft.commands.arguments.EntityArgument.player())
-                .then(Commands.argument("amount", DoubleArgumentType.doubleArg(10.0, 1000000.0))
+                .then(Commands.argument("amount", StringArgumentType.word())
                 .executes(context -> {
                     ServerPlayer issuer = context.getSource().getPlayerOrException();
                     ServerPlayer target = net.minecraft.commands.arguments.EntityArgument.getPlayer(context, "player");
-                    double amount = DoubleArgumentType.getDouble(context, "amount");
+                    double amount;
+                    try {
+                        amount = parseMoneyAmount(StringArgumentType.getString(context, "amount"));
+                    } catch (Exception exception) {
+                        issuer.sendSystemMessage(Component.literal("§c" + exception.getMessage()));
+                        return 0;
+                    }
                     try {
                         market.placeBounty(issuer, target, amount);
                         issuer.sendSystemMessage(Component.literal("§aBounty placed: §e$"
@@ -338,11 +344,11 @@ public final class JmbCommands {
                 .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
                 .then(Commands.literal("give")
                 .then(Commands.argument("player", net.minecraft.commands.arguments.EntityArgument.player())
-                .then(Commands.argument("amount", DoubleArgumentType.doubleArg(0.01))
+                .then(Commands.argument("amount", StringArgumentType.word())
                 .executes(context -> {
                     ServerPlayer player = net.minecraft.commands.arguments.EntityArgument.getPlayer(context, "player");
                     try {
-                        market.give(player, DoubleArgumentType.getDouble(context, "amount"));
+                        market.give(player, parseMoneyAmount(StringArgumentType.getString(context, "amount")));
                         context.getSource().sendSystemMessage(Component.literal("§aBalance updated."));
                         return 1;
                     } catch (Exception exception) {
