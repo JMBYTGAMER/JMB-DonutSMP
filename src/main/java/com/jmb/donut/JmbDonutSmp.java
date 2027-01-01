@@ -28,6 +28,8 @@ public final class JmbDonutSmp implements ModInitializer {
             market.onPlayerJoin(handler.player, server);
             JmbTabList.refresh(server);
         });
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
+                JmbTabList.refresh(server));
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
             if (entity instanceof ServerPlayer victim && source.getEntity() instanceof ServerPlayer killer) {
                 market.onPlayerKill(killer, victim);
