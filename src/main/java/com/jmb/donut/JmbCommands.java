@@ -7,6 +7,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.Permissions;
 
 public final class JmbCommands {
     private JmbCommands() {}
@@ -157,7 +158,7 @@ public final class JmbCommands {
         }));
 
         d.register(Commands.literal("jmbadmin")
-            .requires(s -> s.hasPermission(2))
+            .requires(s -> s.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
             .then(Commands.literal("give")
                 .then(Commands.argument("player", net.minecraft.commands.arguments.EntityArgument.player())
                 .then(Commands.argument("amount", DoubleArgumentType.doubleArg())
