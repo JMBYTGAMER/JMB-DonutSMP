@@ -151,7 +151,6 @@ public final class JmbMarket {
     public void onPlayerJoin(ServerPlayer player, MinecraftServer minecraftServer) {
         server = minecraftServer;
         registerPlayer(player);
-        claimMailbox(player);
     }
 
     private void runTraderCycle() {
@@ -160,14 +159,15 @@ public final class JmbMarket {
         // Index each trader's active item reservations once per cycle. This
         // avoids rescanning the full order and listing books for every trader.
         Map<String, Set<String>> unavailableByTrader = new HashMap<>();
+        long now = System.currentTimeMillis();
         for (Listing listing : listings) {
-            if (isBot(listing)) {
+            if (listing.amount > 0 && (listing.expiresAt <= 0 || listing.expiresAt > now) && isBot(listing)) {
                 unavailableByTrader.computeIfAbsent(listing.seller.toLowerCase(Locale.ROOT),
                         ignored -> new HashSet<>()).add(listing.item);
             }
         }
         for (Order order : orders) {
-            if (isBot(order)) {
+            if (order.amount > 0 && (order.expiresAt <= 0 || order.expiresAt > now) && isBot(order)) {
                 unavailableByTrader.computeIfAbsent(order.buyer.toLowerCase(Locale.ROOT),
                         ignored -> new HashSet<>()).add(order.item);
             }
