@@ -155,13 +155,13 @@ public final class JmbMarket {
         // avoids rescanning the full order and listing books for every trader.
         Map<String, Set<String>> unavailableByTrader = new HashMap<>();
         for (Listing listing : listings) {
-            if (isBot(listing.seller)) {
+            if (isBot(listing)) {
                 unavailableByTrader.computeIfAbsent(listing.seller.toLowerCase(Locale.ROOT),
                         ignored -> new HashSet<>()).add(listing.item);
             }
         }
         for (Order order : orders) {
-            if (isBot(order.buyer)) {
+            if (isBot(order)) {
                 unavailableByTrader.computeIfAbsent(order.buyer.toLowerCase(Locale.ROOT),
                         ignored -> new HashSet<>()).add(order.item);
             }
@@ -389,7 +389,7 @@ public final class JmbMarket {
             if (order.amount <= 0) continue;
             List<Listing> asks = asksByItem.get(order.item);
             if (asks == null) continue;
-            boolean buyerIsBot = isBot(order.buyer);
+            boolean buyerIsBot = isBot(order);
             Account buyerAccount = buyerIsBot ? null : accountForOrder(order);
             if (!buyerIsBot && buyerAccount == null) continue;
 
@@ -399,7 +399,7 @@ public final class JmbMarket {
                 if (best.unitPrice > order.maxUnitPrice) break;
                 if (sameOwner(order, best)) continue;
 
-                boolean sellerIsBot = isBot(best.seller);
+                boolean sellerIsBot = isBot(best);
                 Account sellerAccount = sellerIsBot ? null : accountForListing(best);
                 if (!sellerIsBot && sellerAccount == null) continue;
 
@@ -620,8 +620,8 @@ public final class JmbMarket {
         int quantity = requestedAmount < 0 ? listing.amount : Math.min(requestedAmount, listing.amount);
         if (quantity <= 0) return false;
         Account buyer = account(player);
-        Account seller = isBot(listing.seller) ? null : accountForListing(listing);
-        if (!isBot(listing.seller) && seller == null) return false;
+        Account seller = isBot(listing) ? null : accountForListing(listing);
+        if (!isBot(listing) && seller == null) return false;
 
         double total = round(quantity * listing.unitPrice);
         if (buyer.balance < total) return false;
@@ -631,7 +631,7 @@ public final class JmbMarket {
         buyer.balance = round(buyer.balance - total);
         buyer.totalSpent = round(buyer.totalSpent + total);
         buyer.trades++;
-        if (isBot(listing.seller)) botMoney.merge(listing.seller, total, Double::sum);
+        if (isBot(listing)) botMoney.merge(listing.seller, total, Double::sum);
         else {
             seller.balance = round(seller.balance + total);
             seller.totalEarned = round(seller.totalEarned + total);
@@ -698,7 +698,7 @@ public final class JmbMarket {
 
     private boolean refundOrder(Order order) {
         double refund = Math.max(0.0, order.escrowRemaining);
-        if (isBot(order.buyer)) {
+        if (isBot(order)) {
             botMoney.merge(order.buyer, refund, Double::sum);
         } else {
             Account buyer = accountForOrder(order);
@@ -738,7 +738,7 @@ public final class JmbMarket {
     }
 
     private boolean returnListing(Listing listing) {
-        if (isBot(listing.seller)) {
+        if (isBot(listing)) {
             inventoryFor(listing.seller).merge(listing.item, listing.amount, Integer::sum);
             return true;
         }
@@ -899,6 +899,8 @@ public final class JmbMarket {
     public String myOrdersText(ServerPlayer player) {
         StringBuilder text = new StringBuilder("§6§lYOUR BUY ORDERS§r\n");
         List<Order> mine = orders.stream()
+                .filter(order -> order.amount > 0)
+                .filter(order -> order.expiresAt <= 0 || order.expiresAt > System.currentTimeMillis())
                 .filter(order -> ownsOrder(order, player))
                 .sorted(Comparator.comparingDouble((Order order) -> order.maxUnitPrice).reversed()
                         .thenComparingLong(order -> order.id))
@@ -924,6 +926,8 @@ public final class JmbMarket {
     public String myListingsText(ServerPlayer player) {
         StringBuilder text = new StringBuilder("§6§lYOUR AUCTION LISTINGS§r\n");
         List<Listing> mine = listings.stream()
+                .filter(listing -> listing.amount > 0)
+                .filter(listing -> listing.expiresAt <= 0 || listing.expiresAt > System.currentTimeMillis())
                 .filter(listing -> ownsListing(listing, player)).toList();
         if (mine.isEmpty()) return text.append("§7You have no active listings.").toString();
         mine.forEach(listing -> text.append("§e#").append(listing.id).append(" §f")
@@ -1192,7 +1196,15 @@ public final class JmbMarket {
     }
 
     private boolean isBot(String name) {
-        return traders.stream().anyMatch(trader -> trader.name.equalsIgnoreCase(name));
+        return name != null && traders.stream().anyMatch(trader -> trader.name.equalsIgnoreCase(name));
+    }
+
+    private boolean isBot(Listing listing) {
+        return listing.sellerUuid == null && isBot(listing.seller);
+    }
+
+    private boolean isBot(Order order) {
+        return order.buyerUuid == null && isBot(order.buyer);
     }
 
     private MarketItem marketItem(String itemId) {
@@ -1340,6 +1352,7 @@ public final class JmbMarket {
                     String.valueOf(System.currentTimeMillis())));
             lastPriceUpdate = Long.parseLong(properties.getProperty("lastPriceUpdate",
                     String.valueOf(System.currentTimeMillis())));
+            if (nextId < 1) throw new IllegalStateException("Invalid market identifier sequence");
 
             for (MarketItem item : market.values()) {
                 item.price = Double.parseDouble(properties.getProperty("price." + item.id,
@@ -1366,11 +1379,16 @@ public final class JmbMarket {
                 Map<String, Integer> inventory = inventoryFor(trader.name);
                 for (MarketItem item : market.values()) {
                     String key = "botstock." + trader.name + "." + item.id;
-                    if (properties.containsKey(key)) inventory.put(item.id, Integer.parseInt(properties.getProperty(key)));
+                    if (properties.containsKey(key)) {
+                        int stock = Integer.parseInt(properties.getProperty(key));
+                        if (stock < 0) throw new IllegalStateException("Invalid trader stock for " + item.id);
+                        inventory.put(item.id, stock);
+                    }
                 }
             }
 
-            int aiPlayerCount = Integer.parseInt(properties.getProperty("aiPlayers.count", "0"));
+            int aiPlayerCount = Math.max(0, Math.min(aiPlayers.size(),
+                    Integer.parseInt(properties.getProperty("aiPlayers.count", "0"))));
             for (int i = 0; i < Math.min(aiPlayerCount, aiPlayers.size()); i++) {
                 OfflinePlayerAI ai = aiPlayers.get(i);
                 String key = "aiPlayer." + i + ".";
@@ -1425,7 +1443,8 @@ public final class JmbMarket {
                 }
             }
 
-            int bountyCount = Integer.parseInt(properties.getProperty("bounties.count", "0"));
+            int bountyCount = Math.max(0, Math.min(10000,
+                    Integer.parseInt(properties.getProperty("bounties.count", "0"))));
             for (int i = 0; i < bountyCount; i++) {
                 String key = "bounty." + i + ".";
                 UUID target = UUID.fromString(properties.getProperty(key + "target"));
