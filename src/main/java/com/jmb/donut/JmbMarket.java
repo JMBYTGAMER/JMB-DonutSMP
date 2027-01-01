@@ -266,8 +266,8 @@ public final class JmbMarket {
             if (rare) ai.rareLootFinds++;
 
             MarketItem marketItem = marketItem(itemId);
+            // Gathering increases available supply; it is not a completed market trade.
             marketItem.supply += amount;
-            marketItem.recordTrade(amount);
 
             // Experienced players occasionally sell common resources to fund
             // upgrades. Rare drops stay in their inventory as their trophy loot.
@@ -291,7 +291,6 @@ public final class JmbMarket {
 
         MarketItem marketItem = marketItem(itemId);
         ai.balance = round(ai.balance + marketItem.price * amount * 0.78);
-        marketItem.supply += amount;
         marketItem.recordTrade(amount);
     }
 
@@ -467,6 +466,12 @@ public final class JmbMarket {
             changed = true;
         } else if (!account.name.equals(player.getScoreboardName())) {
             account.name = player.getScoreboardName();
+            for (Listing listing : listings) {
+                if (player.getUUID().equals(listing.sellerUuid)) listing.seller = account.name;
+            }
+            for (Order order : orders) {
+                if (player.getUUID().equals(order.buyerUuid)) order.buyer = account.name;
+            }
             changed = true;
         }
         int delivered = claimMailbox(player);
@@ -1186,7 +1191,9 @@ public final class JmbMarket {
 
     public void setPrice(String requestedItem, double price) {
         if (!Double.isFinite(price) || price <= 0) throw new IllegalArgumentException("Price must be positive.");
-        MarketItem item = marketItem(normalizeItemId(requestedItem));
+        String itemId = normalizeItemId(requestedItem);
+        if (item(itemId) == null) throw new IllegalArgumentException("Unknown Minecraft item: " + requestedItem);
+        MarketItem item = marketItem(itemId);
         item.price = Math.max(item.basePrice * 0.35, Math.min(item.basePrice * 3.5, price));
         save();
     }
