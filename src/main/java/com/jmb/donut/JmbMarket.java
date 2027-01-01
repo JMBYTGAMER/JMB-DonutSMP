@@ -397,7 +397,7 @@ public final class JmbMarket {
                 if (order.amount <= 0) break;
                 if (best.amount <= 0) continue;
                 if (best.unitPrice > order.maxUnitPrice) break;
-                if (best.seller.equalsIgnoreCase(order.buyer)) continue;
+                if (sameOwner(order, best)) continue;
 
                 boolean sellerIsBot = isBot(best.seller);
                 Account sellerAccount = sellerIsBot ? null : accountForListing(best);
@@ -805,7 +805,9 @@ public final class JmbMarket {
 
     public String marketText(String requestedItem) {
         String itemId = normalizeItemId(requestedItem);
-        MarketItem item = marketItem(itemId);
+        if (item(itemId) == null) return "§cUnknown Minecraft item: " + requestedItem;
+        MarketItem item = market.get(itemId);
+        if (item == null) return "§cNo JMB market price is configured for " + shortId(itemId) + ".";
         return "§6§l" + shortId(item.id) + " MARKET DATA§r\n"
                 + "§7Current: §a$" + money(item.price) + "\n"
                 + "§7Base: §f$" + money(item.basePrice) + "\n"
@@ -817,27 +819,72 @@ public final class JmbMarket {
     }
 
     private String lowestAsk(String itemId) {
-        return listings.stream().filter(listing -> listing.item.equals(itemId))
+        return listings.stream().filter(listing -> listing.expiresAt <= 0 || listing.expiresAt > System.currentTimeMillis())
+                .filter(listing -> listing.item.equals(itemId))
                 .map(listing -> listing.unitPrice).min(Double::compareTo)
                 .map(JmbMarket::money).orElse("—");
     }
 
     private String highestBid(String itemId) {
-        return orders.stream().filter(order -> order.item.equals(itemId))
+        return orders.stream().filter(order -> order.expiresAt <= 0 || order.expiresAt > System.currentTimeMillis())
+                .filter(order -> order.item.equals(itemId))
                 .map(order -> order.maxUnitPrice).max(Double::compareTo)
                 .map(JmbMarket::money).orElse("—");
     }
 
     public String ahText() {
-        StringBuilder text = new StringBuilder("§6§lJMB AUCTION HOUSE§r\n");
-        if (listings.isEmpty()) return text.append("§7No active listings.").toString();
-        listings.stream().sorted(Comparator.comparingDouble((Listing listing) -> listing.unitPrice)
-                .thenComparingLong(listing -> listing.id)).limit(24).forEach(listing ->
-                text.append("§e#").append(listing.id).append(" §f").append(shortId(listing.item))
-                        .append(" §7x").append(listing.amount).append(" §a$").append(money(listing.unitPrice))
-                        .append(" §8by ").append(listing.seller).append("\n"));
-        text.append("§8Use /ah buy <id> [amount] or /ah list <item> <amount> <price>.");
+        return ahText(null);
+    }
+
+    public String ahText(String search) {
+        String filter = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
+        StringBuilder text = new StringBuilder("§6§lJMB AUCTION HOUSE §8· §7LIVE§r\n")
+                .append("§7Sorted by lowest price · listings expire after 72 hours.\n");
+        List<Listing> active = listings.stream()
+                .filter(listing -> listing.amount > 0)
+                .filter(listing -> listing.expiresAt <= 0 || listing.expiresAt > System.currentTimeMillis())
+                .filter(listing -> filter.isEmpty() || listing.item.toLowerCase(Locale.ROOT).contains(filter)
+                        || shortId(listing.item).toLowerCase(Locale.ROOT).contains(filter))
+                .sorted(Comparator.comparingDouble((Listing listing) -> listing.unitPrice)
+                        .thenComparingLong(listing -> listing.id))
+                .toList();
+        if (active.isEmpty()) {
+            text.append(filter.isEmpty() ? "§7No active listings yet." : "§7No listings match §f" + search + "§7.");
+        } else {
+            active.stream().limit(20).forEach(listing ->
+                    text.append("\n§e#").append(listing.id).append(" §f").append(shortId(listing.item))
+                            .append(" §7x").append(listing.amount).append(" §a$").append(money(listing.unitPrice))
+                            .append(" §8by ").append(listing.seller)
+                            .append(" §7· ").append(remainingTime(listing.expiresAt)));
+        }
+        text.append("\n\n§b/ah buy <id> [amount] §8· §b/ah mine")
+                .append("\n§b/ah search <item> §8· §b/ah list <item> <amount> <price>");
         return text.toString();
+    }
+
+    public String myOrdersText(ServerPlayer player) {
+        StringBuilder text = new StringBuilder("§6§lYOUR BUY ORDERS§r\n");
+        List<Order> mine = orders.stream()
+                .filter(order -> ownsOrder(order, player))
+                .sorted(Comparator.comparingDouble((Order order) -> order.maxUnitPrice).reversed()
+                        .thenComparingLong(order -> order.id))
+                .toList();
+        if (mine.isEmpty()) return text.append("§7You have no active buy orders.").toString();
+        mine.forEach(order -> text.append("\n§e#").append(order.id).append(" §f")
+                .append(shortId(order.item)).append(" §7x").append(order.amount)
+                .append(" §b≤$").append(money(order.maxUnitPrice))
+                .append(" §7· escrow $").append(money(order.escrowRemaining))
+                .append(" §8· ").append(remainingTime(order.expiresAt)));
+        text.append("\n§8Cancel with /ordercancel <id>.");
+        return text.toString();
+    }
+
+    private static String remainingTime(long expiresAt) {
+        if (expiresAt <= 0) return "no expiry";
+        long seconds = Math.max(0L, (expiresAt - System.currentTimeMillis()) / 1000L);
+        long hours = seconds / 3600L;
+        long minutes = (seconds % 3600L) / 60L;
+        return hours > 0 ? hours + "h " + minutes + "m left" : Math.max(1L, minutes) + "m left";
     }
 
     public String myListingsText(ServerPlayer player) {
@@ -853,14 +900,20 @@ public final class JmbMarket {
     }
 
     public String orderText() {
-        StringBuilder text = new StringBuilder("§6§lJMB BUY ORDERS§r\n");
-        if (orders.isEmpty()) return text.append("§7No active orders.").toString();
-        orders.stream().sorted(Comparator.comparingDouble((Order order) -> order.maxUnitPrice).reversed()
-                .thenComparingLong(order -> order.id)).limit(24).forEach(order ->
-                text.append("§e#").append(order.id).append(" §f").append(shortId(order.item))
+        StringBuilder text = new StringBuilder("§6§lJMB BUY ORDERS §8· §7LIVE§r\n");
+        List<Order> active = orders.stream()
+                .filter(order -> order.amount > 0)
+                .filter(order -> order.expiresAt <= 0 || order.expiresAt > System.currentTimeMillis())
+                .sorted(Comparator.comparingDouble((Order order) -> order.maxUnitPrice).reversed()
+                        .thenComparingLong(order -> order.id))
+                .toList();
+        if (active.isEmpty()) return text.append("§7No active orders.").toString();
+        active.stream().limit(20).forEach(order ->
+                text.append("\n§e#").append(order.id).append(" §f").append(shortId(order.item))
                         .append(" §7x").append(order.amount).append(" §b≤$").append(money(order.maxUnitPrice))
-                        .append(" §8by ").append(order.buyer).append("\n"));
-        text.append("§8Cancel with /ordercancel <id>.");
+                        .append(" §8by ").append(order.buyer)
+                        .append(" §7· ").append(remainingTime(order.expiresAt)));
+        text.append("\n\n§8Use /orders mine to view your orders · /ordercancel <id> to cancel.");
         return text.toString();
     }
 
@@ -1078,6 +1131,13 @@ public final class JmbMarket {
         return order.buyerUuid != null ? accounts.get(order.buyerUuid) : accountByName(order.buyer);
     }
 
+    private boolean sameOwner(Order order, Listing listing) {
+        if (order.buyerUuid != null && listing.sellerUuid != null) {
+            return order.buyerUuid.equals(listing.sellerUuid);
+        }
+        return listing.seller.equalsIgnoreCase(order.buyer);
+    }
+
     private boolean ownsListing(Listing listing, ServerPlayer player) {
         return listing.sellerUuid != null
                 ? listing.sellerUuid.equals(player.getUUID())
@@ -1245,10 +1305,19 @@ public final class JmbMarket {
                 item.supply = Double.parseDouble(properties.getProperty("supply." + item.id, "0"));
                 item.trades = Long.parseLong(properties.getProperty("trades." + item.id, "0"));
                 item.volume = Long.parseLong(properties.getProperty("volume." + item.id, "0"));
+                if (!Double.isFinite(item.price) || item.price <= 0
+                        || !Double.isFinite(item.previousPrice) || item.previousPrice <= 0
+                        || !Double.isFinite(item.demand) || item.demand < 0
+                        || !Double.isFinite(item.supply) || item.supply < 0
+                        || item.trades < 0 || item.volume < 0) {
+                    throw new IllegalStateException("Invalid market data for " + item.id);
+                }
             }
 
             for (OfflineTraderAI trader : traders) {
-                botMoney.put(trader.name, Double.parseDouble(properties.getProperty("botmoney." + trader.name, "1000000")));
+                double wallet = Double.parseDouble(properties.getProperty("botmoney." + trader.name, "1000000"));
+                if (!Double.isFinite(wallet) || wallet < 0) throw new IllegalStateException("Invalid trader wallet: " + trader.name);
+                botMoney.put(trader.name, wallet);
                 Map<String, Integer> inventory = inventoryFor(trader.name);
                 for (MarketItem item : market.values()) {
                     String key = "botstock." + trader.name + "." + item.id;
@@ -1264,7 +1333,12 @@ public final class JmbMarket {
                 ai.actions = Long.parseLong(properties.getProperty(key + "actions", "0"));
                 ai.rareLootFinds = Long.parseLong(properties.getProperty(key + "rareLootFinds", "0"));
                 ai.balance = Double.parseDouble(properties.getProperty(key + "balance", "1000"));
-                int lootCount = Integer.parseInt(properties.getProperty(key + "loot.count", "0"));
+                if (ai.experience < 0 || ai.actions < 0 || ai.rareLootFinds < 0
+                        || !Double.isFinite(ai.balance) || ai.balance < 0) {
+                    throw new IllegalStateException("Invalid AI survivor data: " + ai.name);
+                }
+                int lootCount = Math.max(0, Math.min(256,
+                        Integer.parseInt(properties.getProperty(key + "loot.count", "0"))));
                 for (int lootIndex = 0; lootIndex < lootCount; lootIndex++) {
                     String lootKey = key + "loot." + lootIndex + ".";
                     String itemId = properties.getProperty(lootKey + "item");
@@ -1278,8 +1352,12 @@ public final class JmbMarket {
             for (int i = 0; i < accountCount; i++) {
                 String key = "account." + i + ".";
                 UUID uuid = UUID.fromString(properties.getProperty(key + "uuid"));
-                accounts.put(uuid, new Account(uuid, properties.getProperty(key + "name", "Player"),
-                        Double.parseDouble(properties.getProperty(key + "balance", "1000"))));
+                String name = properties.getProperty(key + "name", "Player");
+                double balance = Double.parseDouble(properties.getProperty(key + "balance", "1000"));
+                if (name.isBlank() || !Double.isFinite(balance) || balance < 0) {
+                    throw new IllegalStateException("Invalid account data for " + uuid);
+                }
+                accounts.put(uuid, new Account(uuid, name, balance));
             }
 
             for (Account account : accounts.values()) {
@@ -1294,6 +1372,12 @@ public final class JmbMarket {
                 account.lastDailyDay = Long.parseLong(properties.getProperty(key + "dailyDay", "-1"));
                 account.dailyStreak = Integer.parseInt(properties.getProperty(key + "dailyStreak", "0"));
                 account.crateKeys = Integer.parseInt(properties.getProperty(key + "crateKeys", "0"));
+                if (account.jobXp < 0 || !Double.isFinite(account.totalEarned) || account.totalEarned < 0
+                        || !Double.isFinite(account.totalSpent) || account.totalSpent < 0
+                        || account.trades < 0 || account.kills < 0 || account.deaths < 0
+                        || account.dailyStreak < 0 || account.crateKeys < 0) {
+                    throw new IllegalStateException("Invalid player progression for " + account.name);
+                }
             }
 
             int bountyCount = Integer.parseInt(properties.getProperty("bounties.count", "0"));
@@ -1301,6 +1385,7 @@ public final class JmbMarket {
                 String key = "bounty." + i + ".";
                 UUID target = UUID.fromString(properties.getProperty(key + "target"));
                 double amount = Double.parseDouble(properties.getProperty(key + "amount", "0"));
+                if (!Double.isFinite(amount) || amount < 0) throw new IllegalStateException("Invalid bounty data");
                 if (amount > 0) bounties.put(target, amount);
             }
 
@@ -1334,6 +1419,7 @@ public final class JmbMarket {
             for (int i = 0; i < orderCount; i++) {
                 String key = "order." + i + ".";
                 String buyer = properties.getProperty(key + "buyer");
+                if (buyer == null || buyer.isBlank()) throw new IllegalStateException("Missing buy order owner");
                 int amount = Integer.parseInt(properties.getProperty(key + "amount"));
                 double maxPrice = Double.parseDouble(properties.getProperty(key + "maxPrice"));
                 String buyerUuidText = properties.getProperty(key + "buyerUuid");
@@ -1368,9 +1454,13 @@ public final class JmbMarket {
                     Integer.parseInt(properties.getProperty("mail.count", "0"))));
             for (int i = 0; i < mailCount; i++) {
                 String key = "mail." + i + ".";
+                int mailAmount = Integer.parseInt(properties.getProperty(key + "amount"));
+                String mailItem = properties.getProperty(key + "item");
+                if (mailAmount <= 0 || mailItem == null || mailItem.isBlank()) {
+                    throw new IllegalStateException("Invalid mailbox entry at index " + i);
+                }
                 mailbox.add(new MailEntry(UUID.fromString(properties.getProperty(key + "owner")),
-                        properties.getProperty(key + "item"),
-                        Integer.parseInt(properties.getProperty(key + "amount"))));
+                        mailItem, mailAmount));
             }
         }
     }
