@@ -2,7 +2,7 @@
 
 A lightweight, Donut-inspired survival economy and AI-player simulation for **Minecraft Java 1.21.11 + Fabric**. Built to avoid unnecessary work on low-memory computers and to run completely offline.
 
-## What's new in 1.4.0
+## What's new in 1.4.1
 
 - **Styled tab list** — JMB header and footer, real-player count, and four clearly labelled AI survivor profiles.
 - **AI survivor progression** — Miner, Farmer, Hunter and Explorer profiles gather role-based resources, level up, keep loot and occasionally sell common supplies.
@@ -53,7 +53,7 @@ The mod's own work is kept small, but **no mod can guarantee smooth Minecraft pe
 
 1. Install Fabric Loader for Minecraft 1.21.11.
 2. Install the matching Fabric API.
-3. Put `jmb-donutsmp-offline-1.4.0.jar` in your Fabric `mods` folder.
+3. Put `jmb-donutsmp-offline-1.4.1.jar` in your Fabric `mods` folder.
 4. Launch the world or server.
 
 For a single-player world, put the mod in your local instance's `mods` folder. For a dedicated server, put it in the server's `mods` folder. The dashboard and tab list are server-driven; no separate client companion mod is required.
