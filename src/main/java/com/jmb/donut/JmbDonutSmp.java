@@ -4,6 +4,7 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 
 public final class JmbDonutSmp implements ModInitializer {
     public static final String MOD_ID = "jmb_donutsmp";
@@ -18,6 +19,8 @@ public final class JmbDonutSmp implements ModInitializer {
         ServerLifecycleEvents.SERVER_STARTED.register(server -> market.start(server));
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> market.stop(server));
         ServerTickEvents.END_SERVER_TICK.register(server -> market.tick(server));
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
+                market.onPlayerJoin(handler.player, server));
     }
 
     public static JmbMarket market() {
