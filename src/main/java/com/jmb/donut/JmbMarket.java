@@ -1355,13 +1355,22 @@ public final class JmbMarket {
             properties.load(input);
             if (properties.isEmpty()) throw new IllegalStateException("Empty economy save file");
             String schemaText = properties.getProperty("schema");
+            int schema = 0;
             if (schemaText != null) {
-                int schema = Integer.parseInt(schemaText);
+                schema = Integer.parseInt(schemaText);
                 if (schema < 1 || schema > 6) {
                     throw new IllegalStateException("Unsupported economy save schema: " + schema);
                 }
             } else if (!properties.containsKey("nextId") || !properties.containsKey("accounts.count")) {
                 throw new IllegalStateException("Economy save is missing its header fields");
+            }
+            if (schema >= 4) {
+                for (String requiredKey : List.of("nextId", "aiPlayers.count", "accounts.count",
+                        "bounties.count", "listings.count", "orders.count", "mail.count")) {
+                    if (!properties.containsKey(requiredKey)) {
+                        throw new IllegalStateException("Economy save is incomplete: missing " + requiredKey);
+                    }
+                }
             }
             nextId = Long.parseLong(properties.getProperty("nextId", "1000"));
             lastMarketUpdate = Long.parseLong(properties.getProperty("lastMarketUpdate",
