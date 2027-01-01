@@ -390,7 +390,7 @@ public final class JmbMarket {
             List<Listing> asks = asksByItem.get(order.item);
             if (asks == null) continue;
             boolean buyerIsBot = isBot(order.buyer);
-            Account buyerAccount = buyerIsBot ? null : accountByName(order.buyer);
+            Account buyerAccount = buyerIsBot ? null : accountForOrder(order);
             if (!buyerIsBot && buyerAccount == null) continue;
 
             for (Listing best : asks) {
@@ -400,7 +400,7 @@ public final class JmbMarket {
                 if (best.seller.equalsIgnoreCase(order.buyer)) continue;
 
                 boolean sellerIsBot = isBot(best.seller);
-                Account sellerAccount = sellerIsBot ? null : accountByName(best.seller);
+                Account sellerAccount = sellerIsBot ? null : accountForListing(best);
                 if (!sellerIsBot && sellerAccount == null) continue;
 
                 int quantity = Math.min(order.amount, best.amount);
@@ -435,6 +435,9 @@ public final class JmbMarket {
             }
         }
 
+        for (Order order : orders) {
+            if (order.amount <= 0 && order.escrowRemaining > 0.0) refundOrder(order);
+        }
         orders.removeIf(order -> order.amount <= 0);
         listings.removeIf(listing -> listing.amount <= 0);
     }
@@ -598,7 +601,8 @@ public final class JmbMarket {
         account(player);
         held.shrink(amount);
         long id = nextId++;
-        listings.add(new Listing(id, player.getScoreboardName(), itemId, amount, round(price)));
+        listings.add(new Listing(id, player.getScoreboardName(), player.getUUID(),
+                itemId, amount, round(price)));
         marketItem(itemId).supply += amount;
         matchOrders();
         save();
@@ -611,12 +615,12 @@ public final class JmbMarket {
 
     public boolean buyListing(ServerPlayer player, long id, int requestedAmount) {
         Listing listing = listings.stream().filter(entry -> entry.id == id).findFirst().orElse(null);
-        if (listing == null || listing.amount <= 0 || listing.seller.equalsIgnoreCase(player.getScoreboardName())) return false;
+        if (listing == null || listing.amount <= 0 || ownsListing(listing, player)) return false;
 
         int quantity = requestedAmount < 0 ? listing.amount : Math.min(requestedAmount, listing.amount);
         if (quantity <= 0) return false;
         Account buyer = account(player);
-        Account seller = isBot(listing.seller) ? null : accountByName(listing.seller);
+        Account seller = isBot(listing.seller) ? null : accountForListing(listing);
         if (!isBot(listing.seller) && seller == null) return false;
 
         double total = round(quantity * listing.unitPrice);
@@ -637,7 +641,9 @@ public final class JmbMarket {
         listing.amount -= quantity;
         deliver(player.getUUID(), listing.item, quantity);
         claimMailbox(player);
-        marketItem(listing.item).recordTrade(quantity);
+        MarketItem traded = marketItem(listing.item);
+        traded.demand += quantity;
+        traded.recordTrade(quantity);
         listings.removeIf(entry -> entry.amount <= 0);
         matchOrders();
         save();
@@ -646,7 +652,7 @@ public final class JmbMarket {
 
     public boolean cancelListing(ServerPlayer player, long id) {
         Listing listing = listings.stream().filter(entry -> entry.id == id).findFirst().orElse(null);
-        if (listing == null || !listing.seller.equalsIgnoreCase(player.getScoreboardName())) return false;
+        if (listing == null || !ownsListing(listing, player)) return false;
         listings.remove(listing);
         deliver(player.getUUID(), listing.item, listing.amount);
         claimMailbox(player);
@@ -670,8 +676,8 @@ public final class JmbMarket {
 
         buyer.balance = round(buyer.balance - reserve);
         long id = nextId++;
-        orders.add(new Order(id, player.getScoreboardName(), itemId, amount, round(maxPrice), reserve,
-                System.currentTimeMillis() + Order.LIFETIME_MILLIS));
+        orders.add(new Order(id, player.getScoreboardName(), player.getUUID(), itemId, amount,
+                round(maxPrice), reserve, System.currentTimeMillis() + Order.LIFETIME_MILLIS));
         marketItem(itemId).demand += amount;
         matchOrders();
         save();
@@ -680,7 +686,7 @@ public final class JmbMarket {
 
     public boolean cancelOrder(ServerPlayer player, long id) {
         Order order = orders.stream().filter(entry -> entry.id == id).findFirst().orElse(null);
-        if (order == null || !order.buyer.equalsIgnoreCase(player.getScoreboardName())) return false;
+        if (order == null || !ownsOrder(order, player)) return false;
         refundOrder(order);
         orders.remove(order);
         save();
@@ -691,7 +697,7 @@ public final class JmbMarket {
         double refund = Math.max(0.0, order.escrowRemaining);
         if (isBot(order.buyer)) botMoney.merge(order.buyer, refund, Double::sum);
         else {
-            Account buyer = accountByName(order.buyer);
+            Account buyer = accountForOrder(order);
             if (buyer != null) buyer.balance = round(buyer.balance + refund);
         }
         order.escrowRemaining = 0;
@@ -725,7 +731,7 @@ public final class JmbMarket {
         if (isBot(listing.seller)) {
             inventoryFor(listing.seller).merge(listing.item, listing.amount, Integer::sum);
         } else {
-            Account seller = accountByName(listing.seller);
+            Account seller = accountForListing(listing);
             if (seller != null) deliver(seller.uuid, listing.item, listing.amount);
         }
     }
@@ -750,7 +756,8 @@ public final class JmbMarket {
 
             Item item = item(entry.item);
             if (item == null) {
-                mailbox.remove(i);
+                // Keep unsupported items queued until their registry is available again.
+                i++;
                 continue;
             }
 
@@ -836,7 +843,7 @@ public final class JmbMarket {
     public String myListingsText(ServerPlayer player) {
         StringBuilder text = new StringBuilder("§6§lYOUR AUCTION LISTINGS§r\n");
         List<Listing> mine = listings.stream()
-                .filter(listing -> listing.seller.equalsIgnoreCase(player.getScoreboardName())).toList();
+                .filter(listing -> ownsListing(listing, player)).toList();
         if (mine.isEmpty()) return text.append("§7You have no active listings.").toString();
         mine.forEach(listing -> text.append("§e#").append(listing.id).append(" §f")
                 .append(shortId(listing.item)).append(" §7x").append(listing.amount)
@@ -1058,8 +1065,29 @@ public final class JmbMarket {
     }
 
     private Account accountByName(String name) {
+        if (name == null) return null;
         return accounts.values().stream()
                 .filter(account -> account.name.equalsIgnoreCase(name)).findFirst().orElse(null);
+    }
+
+    private Account accountForListing(Listing listing) {
+        return listing.sellerUuid != null ? accounts.get(listing.sellerUuid) : accountByName(listing.seller);
+    }
+
+    private Account accountForOrder(Order order) {
+        return order.buyerUuid != null ? accounts.get(order.buyerUuid) : accountByName(order.buyer);
+    }
+
+    private boolean ownsListing(Listing listing, ServerPlayer player) {
+        return listing.sellerUuid != null
+                ? listing.sellerUuid.equals(player.getUUID())
+                : listing.seller.equalsIgnoreCase(player.getScoreboardName());
+    }
+
+    private boolean ownsOrder(Order order, ServerPlayer player) {
+        return order.buyerUuid != null
+                ? order.buyerUuid.equals(player.getUUID())
+                : order.buyer.equalsIgnoreCase(player.getScoreboardName());
     }
 
     private boolean isBot(String name) {
