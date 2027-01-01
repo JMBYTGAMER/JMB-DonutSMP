@@ -51,7 +51,7 @@ public final class JmbTabList {
 
             Component header = Component.literal("◆ JMB DONUTSMP ◆")
                     .withStyle(Style.EMPTY.withColor(TextColor.fromRgb(0xFFCC55)).withBold(true))
-                    .append(Component.literal("\nOFFLINE SURVIVAL NETWORK")
+                    .append(Component.literal("\nSURVIVAL  •  ECONOMY  •  AUCTIONS")
                             .withStyle(Style.EMPTY.withColor(TextColor.fromRgb(0x55D7FF))));
             Component footer = Component.literal("REAL PLAYERS  ")
                     .withStyle(Style.EMPTY.withColor(TextColor.fromRgb(0xAAB4C4)))
@@ -61,7 +61,7 @@ public final class JmbTabList {
                             .withStyle(Style.EMPTY.withColor(TextColor.fromRgb(0xAAB4C4))))
                     .append(Component.literal(String.valueOf(AI_PROFILES.size()))
                             .withStyle(Style.EMPTY.withColor(TextColor.fromRgb(0xC58AFF)).withBold(true)))
-                    .append(Component.literal("\n/jmb  •  /aiplayers")
+                    .append(Component.literal("\n/jmb  •  /ah  •  /market")
                             .withStyle(Style.EMPTY.withColor(TextColor.fromRgb(0x55D7FF))));
             viewer.connection.send(new ClientboundTabListPacket(header, footer));
         }
