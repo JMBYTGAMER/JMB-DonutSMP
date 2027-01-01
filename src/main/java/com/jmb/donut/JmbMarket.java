@@ -1508,7 +1508,7 @@ public final class JmbMarket {
                 }
                 double escrow = Double.parseDouble(properties.getProperty(key + "escrow",
                         String.valueOf(amount * maxPrice)));
-                if (!properties.containsKey(key + "escrow") && isBot(buyer)) {
+                if (!properties.containsKey(key + "escrow") && buyerUuid == null && isBot(buyer)) {
                     double wallet = botMoney.getOrDefault(buyer, 0.0);
                     escrow = Math.min(escrow, wallet);
                     botMoney.put(buyer, wallet - escrow);
@@ -1529,7 +1529,7 @@ public final class JmbMarket {
                             Long.parseLong(properties.getProperty(key + "expiresAt",
                                     String.valueOf(System.currentTimeMillis() + Order.LIFETIME_MILLIS)))));
                 } else if (escrow > 0.0) {
-                    if (isBot(buyer)) {
+                    if (buyerUuid == null && isBot(buyer)) {
                         botMoney.merge(buyer, escrow, Double::sum);
                     } else {
                         Account owner = buyerUuid == null ? legacyBuyer : accounts.get(buyerUuid);
