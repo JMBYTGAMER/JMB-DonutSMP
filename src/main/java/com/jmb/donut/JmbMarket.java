@@ -156,12 +156,14 @@ public final class JmbMarket {
             int amount = trader.quantity(stock, target, chosen.basePrice);
 
             if (stock > target + 1) {
+                if (listings.size() >= MAX_ACTIVE_LISTINGS) continue;
                 amount = Math.min(amount, stock);
                 double ask = trader.askPrice(chosen);
                 inventory.put(chosen.id, stock - amount);
                 listings.add(new Listing(nextId++, trader.name, chosen.id, amount, round(ask)));
                 chosen.supply += amount;
             } else {
+                if (orders.size() >= MAX_ACTIVE_ORDERS) continue;
                 double bid = trader.bidPrice(chosen);
                 amount = Math.max(1, amount);
                 double reserve = bid * amount;
@@ -174,6 +176,130 @@ public final class JmbMarket {
             }
         }
         matchOrders();
+    }
+
+    /**
+     * Runs a tiny offline survival simulation for four clearly labelled AI
+     * profiles. It uses data only: no pathfinding, world entities, extra chunks,
+     * worker threads, network calls, or per-tick thinking.
+     */
+    private void runAiPlayerCycle() {
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+        for (OfflinePlayerAI ai : aiPlayers) {
+            String[] commonLoot = switch (ai.role) {
+                case MINER -> new String[] {
+                        "minecraft:coal", "minecraft:iron_ingot", "minecraft:redstone",
+                        "minecraft:gold_ingot", "minecraft:lapis_lazuli", "minecraft:diamond"
+                };
+                case FARMER -> new String[] {
+                        "minecraft:wheat", "minecraft:carrot", "minecraft:potato",
+                        "minecraft:apple", "minecraft:bread", "minecraft:baked_potato"
+                };
+                case HUNTER -> new String[] {
+                        "minecraft:bone", "minecraft:string", "minecraft:leather",
+                        "minecraft:rotten_flesh", "minecraft:spider_eye", "minecraft:gunpowder"
+                };
+                case EXPLORER -> new String[] {
+                        "minecraft:quartz", "minecraft:obsidian", "minecraft:ender_pearl",
+                        "minecraft:amethyst_shard", "minecraft:prismarine_shard"
+                };
+            };
+
+            String[] rareLoot = switch (ai.role) {
+                case MINER -> new String[] {
+                        "minecraft:diamond", "minecraft:emerald", "minecraft:ancient_debris",
+                        "minecraft:netherite_scrap", "minecraft:diamond_block"
+                };
+                case FARMER -> new String[] {
+                        "minecraft:golden_apple", "minecraft:golden_carrot",
+                        "minecraft:enchanted_golden_apple"
+                };
+                case HUNTER -> new String[] {
+                        "minecraft:totem_of_undying", "minecraft:shulker_shell",
+                        "minecraft:phantom_membrane", "minecraft:enchanted_golden_apple"
+                };
+                case EXPLORER -> new String[] {
+                        "minecraft:elytra", "minecraft:shulker_shell",
+                        "minecraft:netherite_scrap", "minecraft:totem_of_undying"
+                };
+            };
+
+            double rareChance = Math.min(0.075, 0.012 + ai.level() * 0.0012);
+            boolean rare = random.nextDouble() < rareChance;
+            String itemId = rare
+                    ? rareLoot[random.nextInt(rareLoot.length)]
+                    : commonLoot[random.nextInt(commonLoot.length)];
+            int amount = rare ? 1 : random.nextInt(2, 5);
+
+            ai.collect(itemId, amount);
+            ai.experience += 30L + amount * 8L;
+            ai.actions++;
+            if (rare) ai.rareLootFinds++;
+
+            MarketItem marketItem = marketItem(itemId);
+            marketItem.supply += amount;
+            marketItem.recordTrade(amount);
+
+            // Experienced players occasionally sell common resources to fund
+            // upgrades. Rare drops stay in their inventory as their trophy loot.
+            if (ai.actions % 3L == 0L && ai.itemCount() >= 18) settleAiInventory(ai);
+        }
+    }
+
+    private void settleAiInventory(OfflinePlayerAI ai) {
+        String itemId = ai.inventory.entrySet().stream()
+                .filter(entry -> entry.getValue() >= 4)
+                .filter(entry -> !isRareAiLoot(entry.getKey()))
+                .min(Comparator.comparingDouble(entry -> marketItem(entry.getKey()).price))
+                .map(Map.Entry::getKey)
+                .orElse(null);
+        if (itemId == null) return;
+
+        int stock = ai.inventory.getOrDefault(itemId, 0);
+        int amount = Math.max(1, stock / 2);
+        if (stock <= amount) ai.inventory.remove(itemId);
+        else ai.inventory.put(itemId, stock - amount);
+
+        MarketItem marketItem = marketItem(itemId);
+        ai.balance = round(ai.balance + marketItem.price * amount * 0.78);
+        marketItem.supply += amount;
+        marketItem.recordTrade(amount);
+    }
+
+    private boolean isRareAiLoot(String itemId) {
+        return itemId.endsWith(":diamond")
+                || itemId.endsWith(":emerald")
+                || itemId.endsWith(":ancient_debris")
+                || itemId.endsWith(":netherite_scrap")
+                || itemId.endsWith(":diamond_block")
+                || itemId.endsWith(":golden_apple")
+                || itemId.endsWith(":golden_carrot")
+                || itemId.endsWith(":enchanted_golden_apple")
+                || itemId.endsWith(":totem_of_undying")
+                || itemId.endsWith(":shulker_shell")
+                || itemId.endsWith(":phantom_membrane")
+                || itemId.endsWith(":elytra");
+    }
+
+    public String aiPlayersText() {
+        StringBuilder text = new StringBuilder("§b§lJMB AI SURVIVORS§r\n")
+                .append("§7Virtual survival profiles · fully offline · low CPU mode\n");
+        for (OfflinePlayerAI ai : aiPlayers) {
+            String loot = ai.inventory.entrySet().stream()
+                    .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
+                    .limit(4)
+                    .map(entry -> shortId(entry.getKey()) + " x" + entry.getValue())
+                    .reduce((left, right) -> left + ", " + right)
+                    .orElse("gathering supplies");
+            text.append("\n§b").append(ai.name).append(" §7· §e").append(ai.roleName().toUpperCase(Locale.ROOT))
+                    .append(" §7Lv.§f").append(ai.level())
+                    .append("\n§7Wallet: §a$").append(money(ai.balance))
+                    .append(" §7· Actions: §f").append(ai.actions)
+                    .append(" §7· Rare finds: §d").append(ai.rareLootFinds)
+                    .append("\n§7Loot: §f").append(loot).append("\n");
+        }
+        text.append("\n§8These are simulated AI profiles, not extra connected human accounts.");
+        return text.toString();
     }
 
     private MarketItem chooseItemFor(OfflineTraderAI trader) {
@@ -227,36 +353,52 @@ public final class JmbMarket {
     }
 
     private void matchOrders() {
+        if (orders.isEmpty() || listings.isEmpty()) return;
+
         List<Order> sortedOrders = new ArrayList<>(orders);
         sortedOrders.sort(Comparator
                 .comparingDouble((Order order) -> order.maxUnitPrice).reversed()
                 .thenComparingLong(order -> order.id));
 
-        for (Order order : sortedOrders) {
-            while (orders.contains(order) && order.amount > 0) {
-                Listing best = listings.stream()
-                        .filter(listing -> listing.amount > 0
-                                && listing.item.equals(order.item)
-                                && listing.unitPrice <= order.maxUnitPrice
-                                && !listing.seller.equalsIgnoreCase(order.buyer))
-                        .min(Comparator.comparingDouble((Listing listing) -> listing.unitPrice)
-                                .thenComparingLong(listing -> listing.id))
-                        .orElse(null);
-                if (best == null) break;
+        // Index and sort asks once. The previous implementation streamed the
+        // complete listing collection again for every matching order.
+        Map<String, List<Listing>> asksByItem = new HashMap<>();
+        for (Listing listing : listings) {
+            if (listing.amount > 0) {
+                asksByItem.computeIfAbsent(listing.item, ignored -> new ArrayList<>()).add(listing);
+            }
+        }
+        for (List<Listing> asks : asksByItem.values()) {
+            asks.sort(Comparator.comparingDouble((Listing listing) -> listing.unitPrice)
+                    .thenComparingLong(listing -> listing.id));
+        }
 
-                Account buyerAccount = isBot(order.buyer) ? null : accountByName(order.buyer);
-                Account sellerAccount = isBot(best.seller) ? null : accountByName(best.seller);
-                if (!isBot(order.buyer) && buyerAccount == null) break;
-                if (!isBot(best.seller) && sellerAccount == null) break;
+        for (Order order : sortedOrders) {
+            if (order.amount <= 0) continue;
+            List<Listing> asks = asksByItem.get(order.item);
+            if (asks == null) continue;
+            boolean buyerIsBot = isBot(order.buyer);
+            Account buyerAccount = buyerIsBot ? null : accountByName(order.buyer);
+            if (!buyerIsBot && buyerAccount == null) continue;
+
+            for (Listing best : asks) {
+                if (order.amount <= 0) break;
+                if (best.amount <= 0) continue;
+                if (best.unitPrice > order.maxUnitPrice) break;
+                if (best.seller.equalsIgnoreCase(order.buyer)) continue;
+
+                boolean sellerIsBot = isBot(best.seller);
+                Account sellerAccount = sellerIsBot ? null : accountByName(best.seller);
+                if (!sellerIsBot && sellerAccount == null) continue;
 
                 int quantity = Math.min(order.amount, best.amount);
                 double reserved = round(order.maxUnitPrice * quantity);
                 double total = round(best.unitPrice * quantity);
-                if (order.escrowRemaining + 0.0001 < reserved || total > reserved + 0.0001) break;
+                if (order.escrowRemaining + 0.0001 < reserved || total > reserved + 0.0001) continue;
 
                 order.escrowRemaining = round(order.escrowRemaining - reserved);
                 double refund = round(reserved - total);
-                if (isBot(order.buyer)) {
+                if (buyerIsBot) {
                     botMoney.merge(order.buyer, refund, Double::sum);
                     inventoryFor(order.buyer).merge(order.item, quantity, Integer::sum);
                 } else {
@@ -266,7 +408,7 @@ public final class JmbMarket {
                     deliver(buyerAccount.uuid, order.item, quantity);
                 }
 
-                if (isBot(best.seller)) {
+                if (sellerIsBot) {
                     botMoney.merge(best.seller, total, Double::sum);
                 } else {
                     sellerAccount.balance = round(sellerAccount.balance + total);
@@ -276,8 +418,8 @@ public final class JmbMarket {
 
                 order.amount -= quantity;
                 best.amount -= quantity;
-                MarketItem marketItem = market.get(order.item);
-                if (marketItem != null) marketItem.recordTrade(quantity);
+                MarketItem traded = market.get(order.item);
+                if (traded != null) traded.recordTrade(quantity);
             }
         }
 
@@ -521,21 +663,24 @@ public final class JmbMarket {
         order.amount = 0;
     }
 
-    private void expireStaleOrdersAndListings() {
+    private boolean expireStaleOrdersAndListings() {
         long now = System.currentTimeMillis();
+        boolean changed = false;
         for (Order order : new ArrayList<>(orders)) {
             if (order.expiresAt > 0 && order.expiresAt <= now) {
                 refundOrder(order);
                 orders.remove(order);
+                changed = true;
             }
         }
         for (Listing listing : new ArrayList<>(listings)) {
             if (listing.expiresAt > 0 && listing.expiresAt <= now) {
                 returnListing(listing);
                 listings.remove(listing);
+                changed = true;
             }
         }
-        save();
+        return changed;
     }
 
     private void returnListing(Listing listing) {
