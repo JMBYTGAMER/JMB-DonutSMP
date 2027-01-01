@@ -40,27 +40,23 @@ public final class JmbCommands {
             context.getSource().sendSystemMessage(Component.literal(market.aiPlayersText()));
             return 1;
         }));
-        dispatcher.register(Commands.literal("balance").executes(context -> {
-            ServerPlayer player = context.getSource().getPlayerOrException();
-            market.register(player, context.getSource().getServer());
-            context.getSource().sendSystemMessage(Component.literal(
-                    "§6JMB Balance: §a$" + String.format(Locale.US, "%.2f", market.account(player).balance)));
-            return 1;
-        }));
-
-        dispatcher.register(Commands.literal("bal").executes(context ->
-                dispatcher.getRoot().getChild("balance").getCommand().run(context)));
+        registerBalanceCommand(dispatcher, "balance", market);
+        registerBalanceCommand(dispatcher, "bal", market);
 
         dispatcher.register(Commands.literal("pay")
                 .then(Commands.argument("player", net.minecraft.commands.arguments.EntityArgument.player())
-                .then(Commands.argument("amount", DoubleArgumentType.doubleArg(0.01))
+                .then(Commands.argument("amount", StringArgumentType.word())
                 .executes(context -> {
                     ServerPlayer sender = context.getSource().getPlayerOrException();
                     ServerPlayer receiver = net.minecraft.commands.arguments.EntityArgument.getPlayer(context, "player");
                     try {
-                        market.pay(sender, receiver, DoubleArgumentType.getDouble(context, "amount"));
-                        sender.sendSystemMessage(Component.literal("§aPayment sent."));
-                        receiver.sendSystemMessage(Component.literal("§aYou received a JMB payment."));
+                        double amount = parseMoneyAmount(StringArgumentType.getString(context, "amount"));
+                        market.pay(sender, receiver, amount);
+                        String formatted = formatMoney(amount);
+                        sender.sendSystemMessage(Component.literal("§aYou paid §e$" + formatted
+                                + " §ato §f" + receiver.getScoreboardName() + "§a."));
+                        receiver.sendSystemMessage(Component.literal("§aYou received §e$" + formatted
+                                + " §afrom §f" + sender.getScoreboardName() + "§a."));
                         return 1;
                     } catch (Exception exception) {
                         sender.sendSystemMessage(Component.literal("§c" + exception.getMessage()));
@@ -354,6 +350,66 @@ public final class JmbCommands {
                         return 0;
                     }
                 })))));
+    }
+
+    private static void registerBalanceCommand(CommandDispatcher<CommandSourceStack> dispatcher,
+                                                String literal, JmbMarket market) {
+        dispatcher.register(Commands.literal(literal)
+                .executes(context -> {
+                    ServerPlayer player = context.getSource().getPlayerOrException();
+                    Account account = market.account(player);
+                    player.sendSystemMessage(Component.literal("§6§lJMB BALANCE§r\n"
+                            + "§7Player: §f" + account.name
+                            + "\n§7Balance: §a$" + formatMoney(account.balance)));
+                    return 1;
+                })
+                .then(Commands.argument("player", StringArgumentType.word())
+                        .executes(context -> {
+                            String targetName = StringArgumentType.getString(context, "player");
+                            String result = market.balanceText(targetName);
+                            if (result == null) {
+                                context.getSource().sendSystemMessage(Component.literal(
+                                        "§cNo saved JMB account found for §f" + targetName
+                                                + "§c. They need to join this world first."));
+                                return 0;
+                            }
+                            context.getSource().sendSystemMessage(Component.literal(result));
+                            return 1;
+                        })));
+    }
+
+    private static double parseMoneyAmount(String input) {
+        String normalized = input.trim().replace("$", "").replace(",", "").toLowerCase(Locale.ROOT);
+        if (normalized.isEmpty()) throw new IllegalArgumentException("Enter an amount such as 250, 500k, 1m or 2.5m.");
+
+        java.math.BigDecimal multiplier = java.math.BigDecimal.ONE;
+        char suffix = normalized.charAt(normalized.length() - 1);
+        if (suffix == 'k' || suffix == 'm' || suffix == 'b') {
+            normalized = normalized.substring(0, normalized.length() - 1);
+            multiplier = switch (suffix) {
+                case 'k' -> java.math.BigDecimal.valueOf(1_000L);
+                case 'm' -> java.math.BigDecimal.valueOf(1_000_000L);
+                case 'b' -> java.math.BigDecimal.valueOf(1_000_000_000L);
+                default -> java.math.BigDecimal.ONE;
+            };
+        }
+
+        try {
+            java.math.BigDecimal parsed = new java.math.BigDecimal(normalized)
+                    .multiply(multiplier)
+                    .setScale(2, java.math.RoundingMode.HALF_UP);
+            double amount = parsed.doubleValue();
+            if (parsed.signum() <= 0 || !Double.isFinite(amount) || amount <= 0) {
+                throw new IllegalArgumentException("Enter a positive, valid payment amount.");
+            }
+            return amount;
+        } catch (NumberFormatException exception) {
+            throw new IllegalArgumentException("Invalid amount. Examples: 250, 500k, 1m, 2.5m.");
+        }
+    }
+
+    private static String formatMoney(double amount) {
+        return String.format(Locale.US, "%,.2f", amount);
     }
 
     private static int buyAuction(ServerPlayer player, JmbMarket market, long id, int amount) {
