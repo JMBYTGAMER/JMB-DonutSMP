@@ -29,7 +29,11 @@ public final class OfflinePlayerAI {
     }
 
     public int itemCount() {
-        return inventory.values().stream().mapToInt(value -> Math.max(0, value)).sum();
+        int total = 0;
+        for (int amount : inventory.values()) {
+            if (amount > 0) total += amount;
+        }
+        return total;
     }
 
     public void collect(String itemId, int amount) {
