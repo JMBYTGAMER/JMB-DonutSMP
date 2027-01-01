@@ -1280,7 +1280,7 @@ public final class JmbMarket {
     private void save() {
         if (saveFile == null) return;
         Properties properties = new Properties();
-        properties.setProperty("schema", "4");
+        properties.setProperty("schema", "5");
         properties.setProperty("nextId", String.valueOf(nextId));
         properties.setProperty("lastMarketUpdate", String.valueOf(lastMarketUpdate));
         properties.setProperty("lastPriceUpdate", String.valueOf(lastPriceUpdate));
@@ -1383,18 +1383,36 @@ public final class JmbMarket {
         }
 
         Path temporary = saveFile.resolveSibling(saveFile.getFileName() + ".tmp");
+        Path backup = saveFile.resolveSibling(saveFile.getFileName() + ".bak");
+        Path backupTemporary = saveFile.resolveSibling(saveFile.getFileName() + ".bak.tmp");
         try {
             Files.createDirectories(saveFile.getParent());
             try (OutputStream output = Files.newOutputStream(temporary)) {
-                properties.store(output, "JMB DonutSMP Offline Economy");
+                properties.store(output, "JMB DonutSMP Offline Economy · schema 5");
             }
+
+            // Keep a rolling automatic copy of the last known-good data file.
+            // If creating the backup fails, do not replace the existing save.
+            if (Files.exists(saveFile)) {
+                Files.copy(saveFile, backupTemporary, StandardCopyOption.REPLACE_EXISTING);
+                try {
+                    Files.move(backupTemporary, backup, StandardCopyOption.REPLACE_EXISTING,
+                            StandardCopyOption.ATOMIC_MOVE);
+                } catch (IOException atomicBackupUnsupported) {
+                    Files.move(backupTemporary, backup, StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+
             try {
                 Files.move(temporary, saveFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (IOException ignored) {
+            } catch (IOException atomicMoveUnsupported) {
                 Files.move(temporary, saveFile, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (IOException exception) {
-            System.err.println("[JMB DonutSMP] Save error: " + exception.getMessage());
+            System.err.println("[JMB DonutSMP] Save error (previous save preserved where possible): " + exception.getMessage());
+        } finally {
+            try { Files.deleteIfExists(temporary); } catch (IOException ignored) { }
+            try { Files.deleteIfExists(backupTemporary); } catch (IOException ignored) { }
         }
     }
 }
