@@ -1,18 +1,46 @@
 # JMB DonutSMP Offline
 
-A lightweight, Donut-inspired economy and progression mod for **Minecraft Java 1.21.11 + Fabric**. Designed for offline and single-player worlds, with autonomous local trader agents instead of a required online economy service.
+A lightweight, Donut-inspired survival economy and AI-player simulation for **Minecraft Java 1.21.11 + Fabric**. Built to avoid unnecessary work on low-memory computers and to run completely offline.
 
-## What's new in 1.3.0
+## What's new in 1.4.0
 
-- **Clickable JMB dashboard** — use `/jmb` or `/menu` for a styled chat dashboard with shortcuts to the main features.
-- **In-game command guide** — use `/jmb help` for examples and quick access to common commands.
-- **Offline trader agents** — five simulated traders create market activity locally.
-- **Live economy** — supply, demand and trader activity influence market prices.
-- **Player trading** — shop, auction listings, escrow-backed buy orders and mailbox delivery.
-- **Progression** — Miner, Farmer, Hunter and Trader jobs with XP and sale bonuses.
-- **Daily rewards and crates** — claim daily rewards, build a streak and use earned crate keys.
-- **PvP bounties and statistics** — place bounties, claim them through player kills and track account stats.
-- **Persistent saves** — balances, market activity, listings, orders, mailbox items and progression are saved in the world.
+- **Styled tab list** — JMB header and footer, real-player count, and four clearly labelled AI survivor profiles.
+- **AI survivor progression** — Miner, Farmer, Hunter and Explorer profiles gather role-based resources, level up, keep loot and occasionally sell common supplies.
+- **Better AI loot** — rare finds become more likely as a survivor levels up. Loot and progression persist with the world.
+- **Low-memory scheduling** — no offline catch-up loops on startup, no per-tick market work, and no repeated save when there are no expired records.
+- **Lower-cost market matching** — listing asks are indexed and sorted once per matching pass instead of rescanning the full listing list for every order.
+- **Bounded market state** — maximum 500 active auction listings and 500 active buy orders.
+- **Clickable dashboard** — use `/jmb` or `/menu`.
+- **In-game command guide** — use `/jmb help`.
+- Five offline market traders, dynamic prices, player auctions, escrow-backed orders, jobs, daily rewards, crates, bounties, mailbox and statistics.
+
+## AI player behaviour — important detail
+
+The four `AI_*` names are **virtual AI profiles**. They appear in the tab list and independently progress through a lightweight survival-loot simulation. They gather items, gain experience, level up, retain rare loot and sell some common resources.
+
+They are **not connected human accounts and do not physically walk around, mine blocks or fight as world entities**. This is intentional for the low-RAM profile: the mod does not spawn player entities, force chunks to stay loaded, or run pathfinding for the AI profiles. The tab list clearly labels them as AI.
+
+Use `/aiplayers` to view their levels, roles, wallets and loot.
+
+## Performance design
+
+- Economy and AI work is scheduled in coarse server-tick intervals, not on every game tick.
+- Market traders and survivor profiles run on the main server thread at intervals; there are no background worker threads or online AI/API calls.
+- The mod creates no extra ticking mobs or AI chunks.
+- Startup skips missed offline trader cycles instead of replaying up to 120 cycles in one burst.
+- Expiry checks run once per minute and only write the save file when something actually expires.
+- The market matching pass indexes listings by item to avoid repeated full-list scans.
+- Active listings and orders are capped to prevent unbounded growth.
+
+The mod's own work is kept small, but **no mod can guarantee smooth Minecraft performance on every 4 GB PC**. Minecraft, Windows, graphics settings and other mods still use memory and CPU.
+
+### Suggested settings for a 4 GB computer
+
+- Keep Minecraft's maximum heap around **2 GB** to leave memory for Windows; don't allocate all 4 GB to Java.
+- Start with render distance **4–6 chunks** and simulation distance **4 chunks**.
+- Turn off shaders and heavy resource packs.
+- Use a lightweight Fabric setup and avoid running many large mods together.
+- If Windows starts paging heavily, try reducing the heap to around **1.5 GB** and close other applications.
 
 ## Requirements
 
@@ -25,12 +53,12 @@ A lightweight, Donut-inspired economy and progression mod for **Minecraft Java 1
 
 1. Install Fabric Loader for Minecraft 1.21.11.
 2. Install the matching Fabric API.
-3. Put `jmb-donutsmp-offline-1.3.0.jar` in your Fabric `mods` folder.
+3. Put `jmb-donutsmp-offline-1.4.0.jar` in your Fabric `mods` folder.
 4. Launch the world or server.
 
-For a single-player world, put the mod in your local instance's `mods` folder. For a dedicated server, put it in the server's `mods` folder. The dashboard is chat-based and uses server commands; a custom client-side screen is not required.
+For a single-player world, put the mod in your local instance's `mods` folder. For a dedicated server, put it in the server's `mods` folder. The dashboard and tab list are server-driven; no separate client companion mod is required.
 
-**Before updating an existing world:** make a backup first. The economy data is stored in `jmb_donutsmp.properties` in the world folder.
+**Before updating an existing world:** make a backup first. The economy, AI progression and loot are stored in `jmb_donutsmp.properties` in the world folder.
 
 ## Main commands
 
@@ -38,6 +66,7 @@ For a single-player world, put the mod in your local instance's `mods` folder. F
 |---|---|
 | `/jmb` or `/menu` | Open the clickable dashboard |
 | `/jmb help` | Open the in-game command guide |
+| `/aiplayers` | View the four AI survivors and their loot |
 | `/balance` | View your balance |
 | `/pay <player> <amount>` | Pay another player |
 | `/shop` | Browse shop prices |
@@ -55,7 +84,7 @@ For a single-player world, put the mod in your local instance's `mods` folder. F
 | `/orders` | View active buy orders |
 | `/ordercancel <id>` | Cancel your order and refund remaining escrow |
 | `/mail` | Claim items waiting in your mailbox |
-| `/traders` | View the offline trader agents |
+| `/traders` | View the five offline market traders |
 | `/daily` | Claim your daily reward |
 | `/job` | View your job and progression |
 | `/job miner`, `/job farmer`, `/job hunter`, `/job trader` | Choose a job |
@@ -84,9 +113,9 @@ The remapped mod JAR is created in `build/libs/`.
 
 ## Project notes
 
-- The trader agents are deterministic/local game simulations, not online players or cloud AI.
-- No API key or internet connection is needed for the in-game economy.
+- All AI profiles and traders run locally; no API key, internet connection, online LLM, or external server is needed.
+- AI profiles are lightweight tab-list entries plus persistent simulation data, not world entities.
 - The interactive dashboard is a styled clickable chat menu, not a custom inventory GUI.
-- A successful CI build confirms source compilation and artifact creation; always test in a backed-up Minecraft world before using it on a long-running save.
+- CI confirms compilation and artifact creation. Always test in a backed-up Minecraft world before using it on a long-running save.
 
 Repository: https://github.com/JMBYTGAMER/JMB-DonutSMP
