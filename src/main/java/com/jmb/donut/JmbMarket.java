@@ -827,7 +827,8 @@ public final class JmbMarket {
     public String marketText() {
         StringBuilder text = new StringBuilder("§6§lJMB LIVE MARKET§r\n§7Prices change with supply, demand and trader activity.\n");
         market.values().stream()
-                .sorted(Comparator.comparing(item -> item.id))
+                .sorted(Comparator.comparingLong((MarketItem item) -> item.volume).reversed()
+                        .thenComparing(item -> item.id))
                 .limit(24)
                 .forEach(item -> text.append("§e").append(shortId(item.id))
                         .append(" §a$").append(money(item.price))
@@ -1475,9 +1476,14 @@ public final class JmbMarket {
                 if (amount <= 0 || !Double.isFinite(price) || price <= 0) {
                     throw new IllegalStateException("Invalid auction listing at index " + i);
                 }
+                long listingId = Long.parseLong(properties.getProperty(key + "id"));
+                String listingItem = properties.getProperty(key + "item");
+                if (listingId <= 0 || listingItem == null || listingItem.isBlank()) {
+                    throw new IllegalStateException("Invalid auction listing identity at index " + i);
+                }
                 listings.add(new Listing(
-                        Long.parseLong(properties.getProperty(key + "id")),
-                        currentSellerName, sellerUuid, properties.getProperty(key + "item"),
+                        listingId,
+                        currentSellerName, sellerUuid, listingItem,
                         amount, price,
                         Long.parseLong(properties.getProperty(key + "expiresAt",
                                 String.valueOf(System.currentTimeMillis() + Listing.LIFETIME_MILLIS)))
@@ -1511,14 +1517,31 @@ public final class JmbMarket {
                 if (!Double.isFinite(escrow) || escrow < 0) {
                     throw new IllegalStateException("Invalid order escrow at index " + i);
                 }
-                if (amount > 0) orders.add(new Order(
-                        Long.parseLong(properties.getProperty(key + "id")),
-                        legacyBuyer == null ? buyer : legacyBuyer.name, buyerUuid,
-                        properties.getProperty(key + "item"), amount, maxPrice, escrow,
-                        Long.parseLong(properties.getProperty(key + "expiresAt",
-                                String.valueOf(System.currentTimeMillis() + Order.LIFETIME_MILLIS)))
-                ));
+                if (amount > 0) {
+                    long orderId = Long.parseLong(properties.getProperty(key + "id"));
+                    String orderItem = properties.getProperty(key + "item");
+                    if (orderId <= 0 || orderItem == null || orderItem.isBlank()) {
+                        throw new IllegalStateException("Invalid buy order identity at index " + i);
+                    }
+                    orders.add(new Order(orderId,
+                            legacyBuyer == null ? buyer : legacyBuyer.name, buyerUuid,
+                            orderItem, amount, maxPrice, escrow,
+                            Long.parseLong(properties.getProperty(key + "expiresAt",
+                                    String.valueOf(System.currentTimeMillis() + Order.LIFETIME_MILLIS)))));
+                } else if (escrow > 0.0) {
+                    if (isBot(buyer)) {
+                        botMoney.merge(buyer, escrow, Double::sum);
+                    } else {
+                        Account owner = buyerUuid == null ? legacyBuyer : accounts.get(buyerUuid);
+                        if (owner != null) owner.balance = round(owner.balance + escrow);
+                    }
+                }
             }
+
+            long maxRecordId = 0L;
+            for (Listing listing : listings) maxRecordId = Math.max(maxRecordId, listing.id);
+            for (Order order : orders) maxRecordId = Math.max(maxRecordId, order.id);
+            nextId = Math.max(nextId, maxRecordId + 1L);
 
             int mailCount = Math.max(0, Math.min(10000,
                     Integer.parseInt(properties.getProperty("mail.count", "0"))));
