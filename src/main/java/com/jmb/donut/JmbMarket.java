@@ -1197,9 +1197,38 @@ public final class JmbMarket {
     }
 
     private void load() {
-        if (saveFile == null || !Files.exists(saveFile)) return;
+        if (saveFile == null) return;
+        Path backup = saveFile.resolveSibling(saveFile.getFileName() + ".bak");
+        Path source = Files.exists(saveFile) ? saveFile : backup;
+        if (!Files.exists(source)) return;
+
+        try {
+            loadFrom(source);
+            if (!source.equals(saveFile)) {
+                Files.copy(source, saveFile, StandardCopyOption.REPLACE_EXISTING);
+                save();
+                System.err.println("[JMB DonutSMP] Restored the primary economy save from its backup.");
+            }
+        } catch (Exception primaryFailure) {
+            System.err.println("[JMB DonutSMP] Primary save could not be loaded: " + primaryFailure.getMessage());
+            resetLoadedState();
+            if (source.equals(saveFile) && Files.exists(backup)) {
+                try {
+                    loadFrom(backup);
+                    Files.copy(backup, saveFile, StandardCopyOption.REPLACE_EXISTING);
+                    System.err.println("[JMB DonutSMP] Recovered economy data from the automatic backup.");
+                    save();
+                } catch (Exception backupFailure) {
+                    resetLoadedState();
+                    System.err.println("[JMB DonutSMP] Backup recovery also failed: " + backupFailure.getMessage());
+                }
+            }
+        }
+    }
+
+    private void loadFrom(Path source) throws Exception {
         Properties properties = new Properties();
-        try (InputStream input = Files.newInputStream(saveFile)) {
+        try (InputStream input = Files.newInputStream(source)) {
             properties.load(input);
             nextId = Long.parseLong(properties.getProperty("nextId", "1000"));
             lastMarketUpdate = Long.parseLong(properties.getProperty("lastMarketUpdate",
@@ -1244,7 +1273,8 @@ public final class JmbMarket {
                 }
             }
 
-            int accountCount = Integer.parseInt(properties.getProperty("accounts.count", "0"));
+            int accountCount = Math.max(0, Math.min(10000,
+                    Integer.parseInt(properties.getProperty("accounts.count", "0"))));
             for (int i = 0; i < accountCount; i++) {
                 String key = "account." + i + ".";
                 UUID uuid = UUID.fromString(properties.getProperty(key + "uuid"));
@@ -1274,26 +1304,46 @@ public final class JmbMarket {
                 if (amount > 0) bounties.put(target, amount);
             }
 
-            int listingCount = Integer.parseInt(properties.getProperty("listings.count", "0"));
+            int listingCount = Math.max(0, Math.min(MAX_ACTIVE_LISTINGS,
+                    Integer.parseInt(properties.getProperty("listings.count", "0"))));
             for (int i = 0; i < listingCount; i++) {
                 String key = "listing." + i + ".";
+                String sellerName = properties.getProperty(key + "seller", "Unknown");
+                String sellerUuidText = properties.getProperty(key + "sellerUuid");
+                UUID sellerUuid = sellerUuidText == null || sellerUuidText.isBlank()
+                        ? null : UUID.fromString(sellerUuidText);
+                Account legacySeller = sellerUuid == null && !isBot(sellerName) ? accountByName(sellerName) : null;
+                if (legacySeller != null) sellerUuid = legacySeller.uuid;
+                String currentSellerName = legacySeller == null ? sellerName : legacySeller.name;
+                int amount = Integer.parseInt(properties.getProperty(key + "amount"));
+                double price = Double.parseDouble(properties.getProperty(key + "price"));
+                if (amount <= 0 || !Double.isFinite(price) || price <= 0) {
+                    throw new IllegalStateException("Invalid auction listing at index " + i);
+                }
                 listings.add(new Listing(
                         Long.parseLong(properties.getProperty(key + "id")),
-                        properties.getProperty(key + "seller"),
-                        properties.getProperty(key + "item"),
-                        Integer.parseInt(properties.getProperty(key + "amount")),
-                        Double.parseDouble(properties.getProperty(key + "price")),
+                        currentSellerName, sellerUuid, properties.getProperty(key + "item"),
+                        amount, price,
                         Long.parseLong(properties.getProperty(key + "expiresAt",
                                 String.valueOf(System.currentTimeMillis() + Listing.LIFETIME_MILLIS)))
                 ));
             }
 
-            int orderCount = Integer.parseInt(properties.getProperty("orders.count", "0"));
+            int orderCount = Math.max(0, Math.min(MAX_ACTIVE_ORDERS,
+                    Integer.parseInt(properties.getProperty("orders.count", "0"))));
             for (int i = 0; i < orderCount; i++) {
                 String key = "order." + i + ".";
                 String buyer = properties.getProperty(key + "buyer");
                 int amount = Integer.parseInt(properties.getProperty(key + "amount"));
                 double maxPrice = Double.parseDouble(properties.getProperty(key + "maxPrice"));
+                String buyerUuidText = properties.getProperty(key + "buyerUuid");
+                UUID buyerUuid = buyerUuidText == null || buyerUuidText.isBlank()
+                        ? null : UUID.fromString(buyerUuidText);
+                Account legacyBuyer = buyerUuid == null && !isBot(buyer) ? accountByName(buyer) : null;
+                if (legacyBuyer != null) buyerUuid = legacyBuyer.uuid;
+                if (amount < 0 || !Double.isFinite(maxPrice) || maxPrice <= 0) {
+                    throw new IllegalStateException("Invalid buy order at index " + i);
+                }
                 double escrow = Double.parseDouble(properties.getProperty(key + "escrow",
                         String.valueOf(amount * maxPrice)));
                 if (!properties.containsKey(key + "escrow") && isBot(buyer)) {
@@ -1302,30 +1352,61 @@ public final class JmbMarket {
                     botMoney.put(buyer, wallet - escrow);
                     amount = maxPrice <= 0 ? 0 : Math.min(amount, (int)Math.floor(escrow / maxPrice));
                 }
+                if (!Double.isFinite(escrow) || escrow < 0) {
+                    throw new IllegalStateException("Invalid order escrow at index " + i);
+                }
                 if (amount > 0) orders.add(new Order(
-                        Long.parseLong(properties.getProperty(key + "id")), buyer,
+                        Long.parseLong(properties.getProperty(key + "id")),
+                        legacyBuyer == null ? buyer : legacyBuyer.name, buyerUuid,
                         properties.getProperty(key + "item"), amount, maxPrice, escrow,
                         Long.parseLong(properties.getProperty(key + "expiresAt",
                                 String.valueOf(System.currentTimeMillis() + Order.LIFETIME_MILLIS)))
                 ));
             }
 
-            int mailCount = Integer.parseInt(properties.getProperty("mail.count", "0"));
+            int mailCount = Math.max(0, Math.min(10000,
+                    Integer.parseInt(properties.getProperty("mail.count", "0"))));
             for (int i = 0; i < mailCount; i++) {
                 String key = "mail." + i + ".";
                 mailbox.add(new MailEntry(UUID.fromString(properties.getProperty(key + "owner")),
                         properties.getProperty(key + "item"),
                         Integer.parseInt(properties.getProperty(key + "amount"))));
             }
-        } catch (Exception exception) {
-            System.err.println("[JMB DonutSMP] Save load warning: " + exception.getMessage());
+        }
+    }
+
+    private void resetLoadedState() {
+        nextId = 1000L;
+        lastMarketUpdate = System.currentTimeMillis();
+        lastPriceUpdate = lastMarketUpdate;
+        accounts.clear();
+        listings.clear();
+        orders.clear();
+        mailbox.clear();
+        bounties.clear();
+        botMoney.clear();
+        botInventory.clear();
+        for (MarketItem item : market.values()) {
+            item.price = item.basePrice;
+            item.previousPrice = item.basePrice;
+            item.demand = 0.0;
+            item.supply = 0.0;
+            item.trades = 0L;
+            item.volume = 0L;
+        }
+        for (OfflinePlayerAI ai : aiPlayers) {
+            ai.experience = 0L;
+            ai.actions = 0L;
+            ai.rareLootFinds = 0L;
+            ai.balance = 1000.0;
+            ai.inventory.clear();
         }
     }
 
     private void save() {
         if (saveFile == null) return;
         Properties properties = new Properties();
-        properties.setProperty("schema", "5");
+        properties.setProperty("schema", "6");
         properties.setProperty("nextId", String.valueOf(nextId));
         properties.setProperty("lastMarketUpdate", String.valueOf(lastMarketUpdate));
         properties.setProperty("lastPriceUpdate", String.valueOf(lastPriceUpdate));
@@ -1399,6 +1480,7 @@ public final class JmbMarket {
             String key = "listing." + listingIndex++ + ".";
             properties.setProperty(key + "id", String.valueOf(listing.id));
             properties.setProperty(key + "seller", listing.seller);
+            if (listing.sellerUuid != null) properties.setProperty(key + "sellerUuid", listing.sellerUuid.toString());
             properties.setProperty(key + "item", listing.item);
             properties.setProperty(key + "amount", String.valueOf(listing.amount));
             properties.setProperty(key + "price", String.valueOf(listing.unitPrice));
@@ -1411,6 +1493,7 @@ public final class JmbMarket {
             String key = "order." + orderIndex++ + ".";
             properties.setProperty(key + "id", String.valueOf(order.id));
             properties.setProperty(key + "buyer", order.buyer);
+            if (order.buyerUuid != null) properties.setProperty(key + "buyerUuid", order.buyerUuid.toString());
             properties.setProperty(key + "item", order.item);
             properties.setProperty(key + "amount", String.valueOf(order.amount));
             properties.setProperty(key + "maxPrice", String.valueOf(order.maxUnitPrice));
@@ -1433,7 +1516,7 @@ public final class JmbMarket {
         try {
             Files.createDirectories(saveFile.getParent());
             try (OutputStream output = Files.newOutputStream(temporary)) {
-                properties.store(output, "JMB DonutSMP Offline Economy · schema 5");
+                properties.store(output, "JMB DonutSMP Offline Economy · schema 6");
             }
 
             // Keep a rolling automatic copy of the last known-good data file.
