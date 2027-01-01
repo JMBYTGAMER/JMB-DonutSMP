@@ -88,7 +88,7 @@ public final class JmbMenus {
         player.sendSystemMessage(line("================================================", MUTED));
         player.sendSystemMessage(Component.literal("              JMB COMMAND GUIDE")
                 .withStyle(Style.EMPTY.withColor(TextColor.fromRgb(GOLD)).withBold(true)));
-        player.sendSystemMessage(Component.literal("  Click a command to run it, or copy the example.")
+        player.sendSystemMessage(Component.literal("  Click safe shortcuts. Commands with arguments show their syntax.")
                 .withStyle(Style.EMPTY.withColor(TextColor.fromRgb(MUTED))));
         player.sendSystemMessage(line("------------------------------------------------", MUTED));
 
@@ -119,9 +119,15 @@ public final class JmbMenus {
     }
 
     private static void helpRow(ServerPlayer player, String section, String description, String command, int color) {
-        player.sendSystemMessage(Component.literal(" " + section + "  ")
-                .withStyle(Style.EMPTY.withColor(TextColor.fromRgb(color)).withBold(true))
-                .append(button(description + "  " + command, command, "Run: " + command, color)));
+        Component prefix = Component.literal(" " + section + "  ")
+                .withStyle(Style.EMPTY.withColor(TextColor.fromRgb(color)).withBold(true));
+        if (command.contains("<") || command.contains("[") || command.equals("/sellall")) {
+            player.sendSystemMessage(prefix.append(Component.literal(description + "  " + command)
+                    .withStyle(Style.EMPTY.withColor(TextColor.fromRgb(WHITE)))));
+        } else {
+            player.sendSystemMessage(prefix.append(button(description + "  " + command,
+                    command, "Run: " + command, color)));
+        }
     }
 
     private static Component row(Component first, Component second, Component third) {
