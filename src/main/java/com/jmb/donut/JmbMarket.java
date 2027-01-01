@@ -1177,6 +1177,11 @@ public final class JmbMarket {
     }
 
     private boolean sameOwner(Order order, Listing listing) {
+        boolean orderIsBot = isBot(order);
+        boolean listingIsBot = isBot(listing);
+        if (orderIsBot || listingIsBot) {
+            return orderIsBot && listingIsBot && listing.seller.equalsIgnoreCase(order.buyer);
+        }
         if (order.buyerUuid != null && listing.sellerUuid != null) {
             return order.buyerUuid.equals(listing.sellerUuid);
         }
