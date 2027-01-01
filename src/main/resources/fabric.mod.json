@@ -3,7 +3,7 @@
   "id": "jmb_donutsmp",
   "version": "${version}",
   "name": "JMB DonutSMP Offline",
-  "description": "Donut-inspired offline survival economy with a clickable player dashboard, autonomous trader agents, auctions, buy orders, progression, daily rewards, crates, bounties and persistent mail.",
+  "description": "Low-memory offline survival economy with a clickable dashboard, AI survivor profiles, branded tab list, autonomous market traders, progression, rare loot, auctions and persistent saves.",
   "authors": ["JMB"],
   "environment": "*",
   "entrypoints": {
