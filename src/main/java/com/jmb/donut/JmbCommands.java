@@ -35,6 +35,11 @@ public final class JmbCommands {
             JmbMenus.openDashboard(player, market);
             return 1;
         }));
+
+        dispatcher.register(Commands.literal("aiplayers").executes(context -> {
+            context.getSource().sendSystemMessage(Component.literal(market.aiPlayersText()));
+            return 1;
+        }));
         dispatcher.register(Commands.literal("balance").executes(context -> {
             ServerPlayer player = context.getSource().getPlayerOrException();
             market.register(player, context.getSource().getServer());
