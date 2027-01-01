@@ -742,13 +742,17 @@ public final class JmbMarket {
             inventoryFor(listing.seller).merge(listing.item, listing.amount, Integer::sum);
             return true;
         }
-        Account seller = accountForListing(listing);
-        if (seller == null) {
-            System.err.println("[JMB DonutSMP] Keeping expired listing #" + listing.id
-                    + " because its owner account could not be resolved.");
-            return false;
+        UUID ownerId = listing.sellerUuid;
+        if (ownerId == null) {
+            Account seller = accountByName(listing.seller);
+            if (seller == null) {
+                System.err.println("[JMB DonutSMP] Keeping expired legacy listing #" + listing.id
+                        + " because its old username cannot be mapped to an account.");
+                return false;
+            }
+            ownerId = seller.uuid;
         }
-        deliver(seller.uuid, listing.item, listing.amount);
+        deliver(ownerId, listing.item, listing.amount);
         return true;
     }
 
