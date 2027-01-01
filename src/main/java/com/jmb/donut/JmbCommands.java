@@ -18,6 +18,23 @@ public final class JmbCommands {
     private JmbCommands() {}
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher, JmbMarket market) {
+        dispatcher.register(Commands.literal("jmb")
+                .executes(context -> {
+                    ServerPlayer player = context.getSource().getPlayerOrException();
+                    JmbMenus.openDashboard(player, market);
+                    return 1;
+                })
+                .then(Commands.literal("help").executes(context -> {
+                    ServerPlayer player = context.getSource().getPlayerOrException();
+                    JmbMenus.openHelp(player);
+                    return 1;
+                })));
+
+        dispatcher.register(Commands.literal("menu").executes(context -> {
+            ServerPlayer player = context.getSource().getPlayerOrException();
+            JmbMenus.openDashboard(player, market);
+            return 1;
+        }));
         dispatcher.register(Commands.literal("balance").executes(context -> {
             ServerPlayer player = context.getSource().getPlayerOrException();
             market.register(player, context.getSource().getServer());
