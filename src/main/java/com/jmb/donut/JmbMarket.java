@@ -595,7 +595,7 @@ public final class JmbMarket {
         buyer.balance = round(buyer.balance - total);
         buyer.totalSpent = round(buyer.totalSpent + total);
         buyer.trades++;
-        giveItems(player, item, amount);
+        giveItems(player, item, itemId, amount);
         marketItem.demand += amount;
         marketItem.recordTrade(amount);
         save();
@@ -1290,13 +1290,20 @@ public final class JmbMarket {
         return Math.round(value * 100.0) / 100.0;
     }
 
-    private static void giveItems(ServerPlayer player, Item item, int amount) {
+    private void giveItems(ServerPlayer player, Item item, String itemId, int amount) {
         int remaining = amount;
         while (remaining > 0) {
             int stackSize = Math.min(remaining, item.getDefaultMaxStackSize());
             ItemStack stack = new ItemStack(item, stackSize);
-            if (!player.getInventory().add(stack)) player.drop(stack, false);
-            remaining -= stackSize;
+            player.getInventory().add(stack);
+            int inserted = stackSize - stack.getCount();
+            remaining -= inserted;
+            if (!stack.isEmpty()) {
+                // Never drop a paid shop purchase into the world where it could despawn.
+                mailbox.add(new MailEntry(player.getUUID(), itemId, stack.getCount()));
+                remaining -= stack.getCount();
+            }
+            if (inserted == 0 && !stack.isEmpty()) break;
         }
     }
 
