@@ -101,7 +101,7 @@ public final class JmbMarket {
     }
 
     public void tick(MinecraftServer minecraftServer) {
-        server = minecraftServer;
+        // The server reference is set at startup; avoid rewriting it on the hot path.
         serverTickCounter++;
 
         // Heavy economy work runs on coarse intervals, never every game tick.
@@ -150,8 +150,26 @@ public final class JmbMarket {
 
     private void runTraderCycle() {
         seedMarket();
+
+        // Index each trader's active item reservations once per cycle. This
+        // avoids rescanning the full order and listing books for every trader.
+        Map<String, Set<String>> unavailableByTrader = new HashMap<>();
+        for (Listing listing : listings) {
+            if (isBot(listing.seller)) {
+                unavailableByTrader.computeIfAbsent(listing.seller.toLowerCase(Locale.ROOT),
+                        ignored -> new HashSet<>()).add(listing.item);
+            }
+        }
+        for (Order order : orders) {
+            if (isBot(order.buyer)) {
+                unavailableByTrader.computeIfAbsent(order.buyer.toLowerCase(Locale.ROOT),
+                        ignored -> new HashSet<>()).add(order.item);
+            }
+        }
+
         for (OfflineTraderAI trader : traders) {
-            MarketItem chosen = chooseItemFor(trader);
+            Set<String> unavailable = unavailableByTrader.get(trader.name.toLowerCase(Locale.ROOT));
+            MarketItem chosen = chooseItemFor(trader, unavailable);
             if (chosen == null) continue;
 
             Map<String, Integer> inventory = inventoryFor(trader.name);
@@ -306,23 +324,13 @@ public final class JmbMarket {
         return text.toString();
     }
 
-    private MarketItem chooseItemFor(OfflineTraderAI trader) {
+    private MarketItem chooseItemFor(OfflineTraderAI trader, Set<String> unavailable) {
         MarketItem best = null;
         double bestScore = -Double.MAX_VALUE;
         Map<String, Integer> inventory = inventoryFor(trader.name);
-        Set<String> unavailable = new HashSet<>();
-
-        // Build the active-item index once per trader instead of rescanning all
-        // listings and orders for every market item.
-        for (Listing listing : listings) {
-            if (listing.seller.equalsIgnoreCase(trader.name)) unavailable.add(listing.item);
-        }
-        for (Order order : orders) {
-            if (order.buyer.equalsIgnoreCase(trader.name)) unavailable.add(order.item);
-        }
 
         for (MarketItem candidate : market.values()) {
-            if (unavailable.contains(candidate.id)) continue;
+            if (unavailable != null && unavailable.contains(candidate.id)) continue;
             int stock = inventory.getOrDefault(candidate.id, 0);
             int target = trader.targetStock(candidate.id, candidate.basePrice);
             double score = trader.score(candidate, stock)
@@ -676,17 +684,20 @@ public final class JmbMarket {
     private boolean expireStaleOrdersAndListings() {
         long now = System.currentTimeMillis();
         boolean changed = false;
-        for (Order order : new ArrayList<>(orders)) {
+        // Iterator removal avoids allocating defensive-copy lists each pass.
+        for (java.util.Iterator<Order> iterator = orders.iterator(); iterator.hasNext();) {
+            Order order = iterator.next();
             if (order.expiresAt > 0 && order.expiresAt <= now) {
                 refundOrder(order);
-                orders.remove(order);
+                iterator.remove();
                 changed = true;
             }
         }
-        for (Listing listing : new ArrayList<>(listings)) {
+        for (java.util.Iterator<Listing> iterator = listings.iterator(); iterator.hasNext();) {
+            Listing listing = iterator.next();
             if (listing.expiresAt > 0 && listing.expiresAt <= now) {
                 returnListing(listing);
-                listings.remove(listing);
+                iterator.remove();
                 changed = true;
             }
         }
