@@ -131,7 +131,11 @@ public final class JmbMarket {
         }
 
         if (serverTickCounter >= nextExpiryTick) {
-            changed |= expireStaleOrdersAndListings();
+            // Expiry returns whether it modified persistent state.
+            // Keep the assignment explicit to avoid a void/boolean mismatch.
+            if (expireStaleOrdersAndListings()) {
+                changed = true;
+            }
             nextExpiryTick = serverTickCounter + EXPIRY_INTERVAL_TICKS;
         }
 
