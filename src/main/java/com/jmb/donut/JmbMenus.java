@@ -76,6 +76,11 @@ public final class JmbMenus {
                 button("STATS", "/stats", "View your survival and economy stats.", GREEN),
                 button("BOUNTIES", "/bounty", "View active player bounties.", RED)));
 
+        player.sendSystemMessage(row(
+                button("AI PLAYERS", "/aiplayers", "See the virtual AI survivors, levels and loot.", CYAN),
+                button("BALTOP", "/baltop", "View the richest accounts.", GOLD),
+                button("HELP", "/jmb help", "Open the command guide.", PURPLE)));
+
         player.sendSystemMessage(line("------------------------------------------------", MUTED));
         player.sendSystemMessage(Component.literal("TIP  ").withStyle(Style.EMPTY.withColor(TextColor.fromRgb(GOLD)).withBold(true))
                 .append(Component.literal("Click any button. Use /jmb help for examples.")
