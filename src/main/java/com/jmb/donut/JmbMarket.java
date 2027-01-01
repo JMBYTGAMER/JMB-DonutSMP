@@ -671,6 +671,9 @@ public final class JmbMarket {
         }
 
         double reserve = round(amount * maxPrice);
+        if (!Double.isFinite(reserve) || reserve <= 0) {
+            throw new IllegalArgumentException("That order value is too large to reserve safely.");
+        }
         Account buyer = account(player);
         if (buyer.balance < reserve) throw new IllegalArgumentException("You need $" + String.format(Locale.US, "%.2f", reserve) + " to reserve this order.");
 
@@ -783,11 +786,17 @@ public final class JmbMarket {
     }
 
     public String mailText(ServerPlayer player) {
-        int total = mailbox.stream().filter(entry -> entry.owner.equals(player.getUUID()))
-                .mapToInt(entry -> entry.amount).sum();
-        return "§6§lJMB MAILBOX§r\n" + (total == 0
-                ? "§7Your mailbox is empty."
-                : "§a" + total + " item(s) are waiting. Use /mail to claim what fits in your inventory.");
+        long total = mailbox.stream().filter(entry -> entry.owner.equals(player.getUUID()))
+                .mapToLong(entry -> entry.amount).sum();
+        long unavailable = mailbox.stream()
+                .filter(entry -> entry.owner.equals(player.getUUID()))
+                .filter(entry -> item(entry.item) == null)
+                .mapToLong(entry -> entry.amount).sum();
+        if (total == 0) return "§6§lJMB MAILBOX§r\n§7Your mailbox is empty.";
+        String message = "§a" + total + " item(s) are waiting. Use /mail to claim what fits in your inventory.";
+        if (unavailable > 0) message += "\n§e" + unavailable
+                + " item(s) need their content mod to be installed before they can be claimed.";
+        return "§6§lJMB MAILBOX§r\n" + message;
     }
 
     public String dashboardStatus() {
@@ -953,7 +962,9 @@ public final class JmbMarket {
     public void give(ServerPlayer player, double amount) {
         if (!Double.isFinite(amount) || amount <= 0) throw new IllegalArgumentException("Amount must be positive.");
         Account account = account(player);
-        account.balance = round(account.balance + amount);
+        double updatedBalance = round(account.balance + amount);
+        if (!Double.isFinite(updatedBalance)) throw new IllegalArgumentException("That amount exceeds the wallet limit.");
+        account.balance = updatedBalance;
         save();
     }
 
@@ -1080,9 +1091,14 @@ public final class JmbMarket {
         }
         Account from = account(issuer);
         if (from.balance < amount) throw new IllegalArgumentException("Insufficient balance.");
+        double updatedSpent = round(from.totalSpent + amount);
+        double updatedBounty = round(bounties.getOrDefault(target.getUUID(), 0.0) + amount);
+        if (!Double.isFinite(updatedSpent) || !Double.isFinite(updatedBounty)) {
+            throw new IllegalArgumentException("The bounty total is too large to process safely.");
+        }
         from.balance = round(from.balance - amount);
-        from.totalSpent = round(from.totalSpent + amount);
-        bounties.merge(target.getUUID(), amount, Double::sum);
+        from.totalSpent = updatedSpent;
+        bounties.put(target.getUUID(), updatedBounty);
         account(target);
         save();
     }
@@ -1125,7 +1141,7 @@ public final class JmbMarket {
     public void setPrice(String requestedItem, double price) {
         if (!Double.isFinite(price) || price <= 0) throw new IllegalArgumentException("Price must be positive.");
         MarketItem item = marketItem(normalizeItemId(requestedItem));
-        item.price = Math.max(item.basePrice * 0.1, Math.min(item.basePrice * 10.0, price));
+        item.price = Math.max(item.basePrice * 0.35, Math.min(item.basePrice * 3.5, price));
         save();
     }
 
@@ -1201,6 +1217,10 @@ public final class JmbMarket {
     }
 
     private static double round(double value) {
+        if (!Double.isFinite(value)) return value;
+        // Math.round(double) saturates at Long.MAX_VALUE for very large wallets.
+        // Preserve finite high values rather than silently turning them into ~9e16.
+        if (Math.abs(value) >= Long.MAX_VALUE / 100.0) return value;
         return Math.round(value * 100.0) / 100.0;
     }
 
@@ -1411,7 +1431,10 @@ public final class JmbMarket {
                         ? null : UUID.fromString(sellerUuidText);
                 Account legacySeller = sellerUuid == null && !isBot(sellerName) ? accountByName(sellerName) : null;
                 if (legacySeller != null) sellerUuid = legacySeller.uuid;
-                String currentSellerName = legacySeller == null ? sellerName : legacySeller.name;
+                if (!isBot(sellerName) && (sellerUuid == null || !accounts.containsKey(sellerUuid))) {
+                    throw new IllegalStateException("Missing owner account for auction listing " + i);
+                }
+                String currentSellerName = sellerUuid == null ? sellerName : accounts.get(sellerUuid).name;
                 int amount = Integer.parseInt(properties.getProperty(key + "amount"));
                 double price = Double.parseDouble(properties.getProperty(key + "price"));
                 if (amount <= 0 || !Double.isFinite(price) || price <= 0) {
@@ -1439,6 +1462,9 @@ public final class JmbMarket {
                         ? null : UUID.fromString(buyerUuidText);
                 Account legacyBuyer = buyerUuid == null && !isBot(buyer) ? accountByName(buyer) : null;
                 if (legacyBuyer != null) buyerUuid = legacyBuyer.uuid;
+                if (!isBot(buyer) && (buyerUuid == null || !accounts.containsKey(buyerUuid))) {
+                    throw new IllegalStateException("Missing owner account for buy order " + i);
+                }
                 if (amount < 0 || !Double.isFinite(maxPrice) || maxPrice <= 0) {
                     throw new IllegalStateException("Invalid buy order at index " + i);
                 }
