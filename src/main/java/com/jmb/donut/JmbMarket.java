@@ -627,7 +627,8 @@ public final class JmbMarket {
         long id = nextId++;
         listings.add(new Listing(id, player.getScoreboardName(), player.getUUID(),
                 itemId, amount, round(price)));
-        marketItem(itemId).supply += amount;
+        MarketItem listedMarketItem = market.get(itemId);
+        if (listedMarketItem != null) listedMarketItem.supply += amount;
         matchOrders();
         save();
         return id;
@@ -666,10 +667,12 @@ public final class JmbMarket {
         listing.amount -= quantity;
         deliver(player.getUUID(), listing.item, quantity);
         claimMailbox(player);
-        MarketItem traded = marketItem(listing.item);
-        traded.supply = Math.max(0.0, traded.supply - quantity);
-        traded.demand += quantity;
-        traded.recordTrade(quantity);
+        MarketItem traded = market.get(listing.item);
+        if (traded != null) {
+            traded.supply = Math.max(0.0, traded.supply - quantity);
+            traded.demand += quantity;
+            traded.recordTrade(quantity);
+        }
         listings.removeIf(entry -> entry.amount <= 0);
         matchOrders();
         save();
@@ -679,7 +682,10 @@ public final class JmbMarket {
     public boolean cancelListing(ServerPlayer player, long id) {
         Listing listing = listings.stream().filter(entry -> entry.id == id).findFirst().orElse(null);
         if (listing == null || !ownsListing(listing, player)) return false;
-        marketItem(listing.item).supply = Math.max(0.0, marketItem(listing.item).supply - listing.amount);
+        MarketItem listedMarketItem = market.get(listing.item);
+        if (listedMarketItem != null) {
+            listedMarketItem.supply = Math.max(0.0, listedMarketItem.supply - listing.amount);
+        }
         listings.remove(listing);
         deliver(player.getUUID(), listing.item, listing.amount);
         claimMailbox(player);
@@ -785,8 +791,10 @@ public final class JmbMarket {
             }
             deliver(ownerId, listing.item, listing.amount);
         }
-        MarketItem marketItem = marketItem(listing.item);
-        marketItem.supply = Math.max(0.0, marketItem.supply - listing.amount);
+        MarketItem listedMarketItem = market.get(listing.item);
+        if (listedMarketItem != null) {
+            listedMarketItem.supply = Math.max(0.0, listedMarketItem.supply - listing.amount);
+        }
         return true;
     }
 
