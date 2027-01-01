@@ -55,6 +55,8 @@ public final class JmbMenus {
                 .append(Component.literal(String.valueOf(account.crateKeys))
                         .withStyle(Style.EMPTY.withColor(TextColor.fromRgb(CYAN)).withBold(true)));
         player.sendSystemMessage(progress);
+        player.sendSystemMessage(Component.literal("  " + market.dashboardStatus())
+                .withStyle(Style.EMPTY.withColor(TextColor.fromRgb(CYAN)).withBold(true)));
 
         player.sendSystemMessage(line("------------------------------------------------", MUTED));
         player.sendSystemMessage(Component.literal("  QUICK ACCESS")
@@ -105,11 +107,13 @@ public final class JmbMenus {
         helpRow(player, "Trading", "Sell held items", "/sell <item> <amount>", GOLD);
         helpRow(player, "Trading", "Sell supported inventory items", "/sellall", GOLD);
         helpRow(player, "Trading", "Check held-stack value", "/worth", GOLD);
-        helpRow(player, "Auction", "Browse listings", "/ah", PURPLE);
+        helpRow(player, "Auction", "Browse live listings", "/ah", PURPLE);
+        helpRow(player, "Auction", "Search listings by item", "/ah search <item>", PURPLE);
         helpRow(player, "Auction", "List the held item", "/ah list <item> <amount> <price>", PURPLE);
         helpRow(player, "Auction", "Buy a listing", "/ah buy <id> [amount]", PURPLE);
         helpRow(player, "Auction", "Cancel your listing", "/ah cancel <id>", PURPLE);
-        helpRow(player, "Orders", "Create a buy order", "/order <item> <amount> <maxPrice>", CYAN);
+        helpRow(player, "Orders", "Create a buy order (supports 1m, 500k)", "/order <item> <amount> <maxPrice>", CYAN);
+        helpRow(player, "Orders", "View your own escrow and orders", "/orders mine", CYAN);
         helpRow(player, "Orders", "Cancel a buy order", "/ordercancel <id>", CYAN);
         helpRow(player, "Progress", "Claim daily reward", "/daily", GREEN);
         helpRow(player, "Progress", "View or choose a job", "/job [miner|farmer|hunter|trader]", GREEN);
