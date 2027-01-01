@@ -194,12 +194,13 @@ public final class JmbMarket {
                 if (orders.size() >= MAX_ACTIVE_ORDERS) continue;
                 double bid = trader.bidPrice(chosen);
                 amount = Math.max(1, amount);
-                double reserve = bid * amount;
+                double normalizedBid = round(bid);
+                double reserve = round(normalizedBid * amount);
                 double wallet = botMoney.getOrDefault(trader.name, 0.0);
                 if (wallet < reserve) continue;
                 botMoney.put(trader.name, wallet - reserve);
-                orders.add(new Order(nextId++, trader.name, chosen.id, amount, round(bid),
-                        round(reserve), System.currentTimeMillis() + Order.LIFETIME_MILLIS));
+                orders.add(new Order(nextId++, trader.name, chosen.id, amount, normalizedBid,
+                        reserve, System.currentTimeMillis() + Order.LIFETIME_MILLIS));
                 chosen.demand += amount;
             }
         }
@@ -381,8 +382,9 @@ public final class JmbMarket {
         // Index and sort asks once. The previous implementation streamed the
         // complete listing collection again for every matching order.
         Map<String, List<Listing>> asksByItem = new HashMap<>();
+        long now = System.currentTimeMillis();
         for (Listing listing : listings) {
-            if (listing.amount > 0) {
+            if (listing.amount > 0 && (listing.expiresAt <= 0 || listing.expiresAt > now)) {
                 asksByItem.computeIfAbsent(listing.item, ignored -> new ArrayList<>()).add(listing);
             }
         }
@@ -392,7 +394,7 @@ public final class JmbMarket {
         }
 
         for (Order order : sortedOrders) {
-            if (order.amount <= 0) continue;
+            if (order.amount <= 0 || (order.expiresAt > 0 && order.expiresAt <= now)) continue;
             List<Listing> asks = asksByItem.get(order.item);
             if (asks == null) continue;
             boolean buyerIsBot = isBot(order);
@@ -437,7 +439,11 @@ public final class JmbMarket {
                 order.amount -= quantity;
                 best.amount -= quantity;
                 MarketItem traded = market.get(order.item);
-                if (traded != null) traded.recordTrade(quantity);
+                if (traded != null) {
+                    traded.demand = Math.max(0.0, traded.demand - quantity);
+                    traded.supply = Math.max(0.0, traded.supply - quantity);
+                    traded.recordTrade(quantity);
+                }
             }
         }
 
@@ -621,7 +627,8 @@ public final class JmbMarket {
 
     public boolean buyListing(ServerPlayer player, long id, int requestedAmount) {
         Listing listing = listings.stream().filter(entry -> entry.id == id).findFirst().orElse(null);
-        if (listing == null || listing.amount <= 0 || ownsListing(listing, player)) return false;
+        if (listing == null || listing.amount <= 0 || ownsListing(listing, player)
+                || (listing.expiresAt > 0 && listing.expiresAt <= System.currentTimeMillis())) return false;
 
         int quantity = requestedAmount < 0 ? listing.amount : Math.min(requestedAmount, listing.amount);
         if (quantity <= 0) return false;
@@ -648,6 +655,7 @@ public final class JmbMarket {
         deliver(player.getUUID(), listing.item, quantity);
         claimMailbox(player);
         MarketItem traded = marketItem(listing.item);
+        traded.supply = Math.max(0.0, traded.supply - quantity);
         traded.demand += quantity;
         traded.recordTrade(quantity);
         listings.removeIf(entry -> entry.amount <= 0);
@@ -659,6 +667,7 @@ public final class JmbMarket {
     public boolean cancelListing(ServerPlayer player, long id) {
         Listing listing = listings.stream().filter(entry -> entry.id == id).findFirst().orElse(null);
         if (listing == null || !ownsListing(listing, player)) return false;
+        marketItem(listing.item).supply = Math.max(0.0, marketItem(listing.item).supply - listing.amount);
         listings.remove(listing);
         deliver(player.getUUID(), listing.item, listing.amount);
         claimMailbox(player);
@@ -676,7 +685,8 @@ public final class JmbMarket {
             throw new IllegalArgumentException("Invalid order.");
         }
 
-        double reserve = round(amount * maxPrice);
+        double normalizedMaxPrice = round(maxPrice);
+        double reserve = round(amount * normalizedMaxPrice);
         if (!Double.isFinite(reserve) || reserve <= 0) {
             throw new IllegalArgumentException("That order value is too large to reserve safely.");
         }
@@ -686,7 +696,7 @@ public final class JmbMarket {
         buyer.balance = round(buyer.balance - reserve);
         long id = nextId++;
         orders.add(new Order(id, player.getScoreboardName(), player.getUUID(), itemId, amount,
-                round(maxPrice), reserve, System.currentTimeMillis() + Order.LIFETIME_MILLIS));
+                normalizedMaxPrice, reserve, System.currentTimeMillis() + Order.LIFETIME_MILLIS));
         marketItem(itemId).demand += amount;
         matchOrders();
         save();
@@ -703,6 +713,10 @@ public final class JmbMarket {
     }
 
     private boolean refundOrder(Order order) {
+        if (order.amount > 0) {
+            MarketItem item = marketItem(order.item);
+            item.demand = Math.max(0.0, item.demand - order.amount);
+        }
         double refund = Math.max(0.0, order.escrowRemaining);
         if (isBot(order)) {
             botMoney.merge(order.buyer, refund, Double::sum);
@@ -744,6 +758,8 @@ public final class JmbMarket {
     }
 
     private boolean returnListing(Listing listing) {
+        MarketItem marketItem = marketItem(listing.item);
+        marketItem.supply = Math.max(0.0, marketItem.supply - listing.amount);
         if (isBot(listing)) {
             inventoryFor(listing.seller).merge(listing.item, listing.amount, Integer::sum);
             return true;
