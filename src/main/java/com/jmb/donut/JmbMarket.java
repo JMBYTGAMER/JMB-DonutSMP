@@ -520,6 +520,9 @@ public final class JmbMarket {
     public double sell(ServerPlayer player, String requestedItem, int amount) {
         String itemId = normalizeItemId(requestedItem);
         if (amount <= 0) throw new IllegalArgumentException("Amount must be positive.");
+        if (!market.containsKey(itemId)) {
+            throw new IllegalArgumentException("That item is not listed in the JMB market.");
+        }
         Item item = item(itemId);
         if (item == null) throw new IllegalArgumentException("Unknown item: " + itemId);
 
@@ -585,9 +588,11 @@ public final class JmbMarket {
     public double shopBuy(ServerPlayer player, String requestedItem, int amount) {
         String itemId = normalizeItemId(requestedItem);
         Item item = item(itemId);
-        if (item == null || amount <= 0 || amount > 2304) throw new IllegalArgumentException("Invalid shop purchase (maximum 2304 items).");
+        if (item == null || !market.containsKey(itemId) || amount <= 0 || amount > 2304) {
+            throw new IllegalArgumentException("That item is not available in the JMB shop (maximum 2304 items).");
+        }
 
-        MarketItem marketItem = marketItem(itemId);
+        MarketItem marketItem = market.get(itemId);
         double total = round(marketItem.price * amount * SHOP_MARKUP);
         Account buyer = account(player);
         if (buyer.balance < total) throw new IllegalArgumentException("Insufficient balance.");
