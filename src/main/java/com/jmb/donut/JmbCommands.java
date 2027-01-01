@@ -125,13 +125,13 @@ public final class JmbCommands {
         auction.then(Commands.literal("list")
                 .then(Commands.argument("item", StringArgumentType.word())
                 .then(Commands.argument("amount", IntegerArgumentType.integer(1, 2304))
-                .then(Commands.argument("price", DoubleArgumentType.doubleArg(0.01))
+                .then(Commands.argument("price", StringArgumentType.word())
                 .executes(context -> {
                     ServerPlayer player = context.getSource().getPlayerOrException();
                     try {
                         long id = market.list(player, StringArgumentType.getString(context, "item"),
                                 IntegerArgumentType.getInteger(context, "amount"),
-                                DoubleArgumentType.getDouble(context, "price"));
+                                parseMoneyAmount(StringArgumentType.getString(context, "price")));
                         player.sendSystemMessage(Component.literal("§aAuction listing created: §e#" + id));
                         return 1;
                     } catch (Exception exception) {
@@ -139,6 +139,14 @@ public final class JmbCommands {
                         return 0;
                     }
                 })))));
+
+        auction.then(Commands.literal("search")
+                .then(Commands.argument("item", StringArgumentType.word())
+                        .executes(context -> {
+                            context.getSource().sendSystemMessage(Component.literal(
+                                    market.ahText(StringArgumentType.getString(context, "item"))));
+                            return 1;
+                        })));
 
         auction.then(Commands.literal("buy")
                 .then(Commands.argument("id", LongArgumentType.longArg(1))
@@ -170,13 +178,13 @@ public final class JmbCommands {
         dispatcher.register(Commands.literal("order")
                 .then(Commands.argument("item", StringArgumentType.word())
                 .then(Commands.argument("amount", IntegerArgumentType.integer(1, 2304))
-                .then(Commands.argument("maxPrice", DoubleArgumentType.doubleArg(0.01))
+                .then(Commands.argument("maxPrice", StringArgumentType.word())
                 .executes(context -> {
                     ServerPlayer player = context.getSource().getPlayerOrException();
                     try {
                         long id = market.createOrder(player, StringArgumentType.getString(context, "item"),
                                 IntegerArgumentType.getInteger(context, "amount"),
-                                DoubleArgumentType.getDouble(context, "maxPrice"));
+                                parseMoneyAmount(StringArgumentType.getString(context, "maxPrice")));
                         player.sendSystemMessage(Component.literal("§aBuy order created: §e#" + id
                                 + " §7· your money is held safely in escrow."));
                         return 1;
@@ -197,10 +205,16 @@ public final class JmbCommands {
                     return cancelled ? 1 : 0;
                 })));
 
-        dispatcher.register(Commands.literal("orders").executes(context -> {
-            context.getSource().sendSystemMessage(Component.literal(market.orderText()));
-            return 1;
-        }));
+        dispatcher.register(Commands.literal("orders")
+                .executes(context -> {
+                    context.getSource().sendSystemMessage(Component.literal(market.orderText()));
+                    return 1;
+                })
+                .then(Commands.literal("mine").executes(context -> {
+                    ServerPlayer player = context.getSource().getPlayerOrException();
+                    context.getSource().sendSystemMessage(Component.literal(market.myOrdersText(player)));
+                    return 1;
+                })));
 
         dispatcher.register(Commands.literal("mail").executes(context -> {
             ServerPlayer player = context.getSource().getPlayerOrException();
@@ -338,11 +352,11 @@ public final class JmbCommands {
                 }))))
                 .then(Commands.literal("price")
                 .then(Commands.argument("item", StringArgumentType.word())
-                .then(Commands.argument("price", DoubleArgumentType.doubleArg(0.01))
+                .then(Commands.argument("price", StringArgumentType.word())
                 .executes(context -> {
                     try {
                         market.setPrice(StringArgumentType.getString(context, "item"),
-                                DoubleArgumentType.getDouble(context, "price"));
+                                parseMoneyAmount(StringArgumentType.getString(context, "price")));
                         context.getSource().sendSystemMessage(Component.literal("§aMarket price updated."));
                         return 1;
                     } catch (Exception exception) {
