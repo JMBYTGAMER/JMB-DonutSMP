@@ -715,7 +715,8 @@ public final class JmbMarket {
         long id = nextId++;
         orders.add(new Order(id, player.getScoreboardName(), player.getUUID(), itemId, amount,
                 normalizedMaxPrice, reserve, System.currentTimeMillis() + Order.LIFETIME_MILLIS));
-        marketItem(itemId).demand += amount;
+        MarketItem orderedMarketItem = market.get(itemId);
+        if (orderedMarketItem != null) orderedMarketItem.demand += amount;
         matchOrders();
         save();
         return id;
@@ -746,8 +747,8 @@ public final class JmbMarket {
             buyer.balance = updatedBalance;
         }
         if (order.amount > 0) {
-            MarketItem item = marketItem(order.item);
-            item.demand = Math.max(0.0, item.demand - order.amount);
+            MarketItem item = market.get(order.item);
+            if (item != null) item.demand = Math.max(0.0, item.demand - order.amount);
         }
         order.escrowRemaining = 0;
         order.amount = 0;
