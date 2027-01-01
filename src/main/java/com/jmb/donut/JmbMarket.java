@@ -463,16 +463,33 @@ public final class JmbMarket {
         return accounts.get(player.getUUID());
     }
 
+    public String balanceText(String playerName) {
+        if (playerName == null || playerName.isBlank()) return null;
+        Account target = accountByName(playerName.trim());
+        if (target == null) return null;
+        return "§6§lJMB PLAYER BALANCE§r\n"
+                + "§7Player: §f" + target.name
+                + "\n§7Balance: §a$" + String.format(Locale.US, "%,.2f", target.balance);
+    }
+
     public void pay(ServerPlayer from, ServerPlayer to, double amount) {
         if (!Double.isFinite(amount) || amount <= 0) throw new IllegalArgumentException("Enter a valid amount.");
         if (from.getUUID().equals(to.getUUID())) throw new IllegalArgumentException("You cannot pay yourself.");
         Account sender = account(from);
         Account receiver = account(to);
         if (sender.balance < amount) throw new IllegalArgumentException("Insufficient funds.");
-        sender.balance = round(sender.balance - amount);
-        receiver.balance = round(receiver.balance + amount);
-        sender.totalSpent = round(sender.totalSpent + amount);
-        receiver.totalEarned = round(receiver.totalEarned + amount);
+        double newSenderBalance = round(sender.balance - amount);
+        double newReceiverBalance = round(receiver.balance + amount);
+        double newTotalSpent = round(sender.totalSpent + amount);
+        double newTotalEarned = round(receiver.totalEarned + amount);
+        if (!Double.isFinite(newSenderBalance) || !Double.isFinite(newReceiverBalance)
+                || !Double.isFinite(newTotalSpent) || !Double.isFinite(newTotalEarned)) {
+            throw new IllegalArgumentException("That payment is too large to process safely.");
+        }
+        sender.balance = newSenderBalance;
+        receiver.balance = newReceiverBalance;
+        sender.totalSpent = newTotalSpent;
+        receiver.totalEarned = newTotalEarned;
         sender.trades++;
         receiver.trades++;
         save();
