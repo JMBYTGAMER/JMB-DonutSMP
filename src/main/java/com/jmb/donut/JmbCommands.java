@@ -80,7 +80,7 @@ public final class JmbCommands {
                         p.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c" + e.getMessage()));
                         return 0;
                     }
-                }))));
+                })))));
 
         d.register(Commands.literal("market")
             .executes(c -> {
@@ -119,7 +119,7 @@ public final class JmbCommands {
                     boolean ok = m.buyListing(p, com.mojang.brigadier.arguments.LongArgumentType.getLong(c, "id"));
                     p.sendSystemMessage(net.minecraft.network.chat.Component.literal(ok ? "§aPurchase complete." : "§cListing unavailable or you cannot afford it."));
                     return ok ? 1 : 0;
-                })));
+                }))));
 
         d.register(Commands.literal("order")
             .then(Commands.argument("item", StringArgumentType.word())
@@ -138,7 +138,7 @@ public final class JmbCommands {
                     p.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c" + e.getMessage()));
                     return 0;
                 }
-            }))));
+            })))));
 
         d.register(Commands.literal("orders").executes(c -> {
             c.getSource().sendSystemMessage(net.minecraft.network.chat.Component.literal(m.orderText()));
@@ -174,6 +174,6 @@ public final class JmbCommands {
                     m.setPrice(StringArgumentType.getString(c, "item"), DoubleArgumentType.getDouble(c, "price"));
                     c.getSource().sendSystemMessage(net.minecraft.network.chat.Component.literal("§aMarket price updated."));
                     return 1;
-                }))));
+                })))));
     }
 }
