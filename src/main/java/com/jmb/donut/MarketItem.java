@@ -4,21 +4,38 @@ public final class MarketItem {
     public final String id;
     public final double basePrice;
     public double price;
+    public double previousPrice;
     public double demand;
     public double supply;
+    public long trades;
+    public long volume;
 
     public MarketItem(String id, double basePrice) {
         this.id = id;
         this.basePrice = basePrice;
         this.price = basePrice;
+        this.previousPrice = basePrice;
+    }
+
+    public double trend() {
+        return previousPrice <= 0 ? 0.0 : (price - previousPrice) / previousPrice;
+    }
+
+    public void recordTrade(int amount) {
+        trades++;
+        volume += Math.max(0, amount);
+        demand += Math.max(0, amount) * 0.18;
+        supply += Math.max(0, amount) * 0.12;
     }
 
     public void update(double floor, double ceiling) {
-        double pressure = (demand - supply) / Math.max(1.0, demand + supply);
-        double drift = (Math.random() - 0.5) * 0.04;
-        price *= 1.0 + pressure * 0.18 + drift;
+        previousPrice = price;
+        double pressure = (demand - supply) / Math.max(16.0, demand + supply);
+        double meanReversion = (basePrice - price) / Math.max(basePrice, price) * 0.025;
+        double adjustment = pressure * 0.12 + meanReversion;
+        price *= 1.0 + Math.max(-0.12, Math.min(0.12, adjustment));
         price = Math.max(basePrice * floor, Math.min(basePrice * ceiling, price));
-        demand *= 0.82;
-        supply *= 0.82;
+        demand *= 0.72;
+        supply *= 0.72;
     }
 }
