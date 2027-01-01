@@ -299,7 +299,7 @@ public final class JmbMarket {
         Account seller = account(player);
         double total = 0.0;
         int totalItems = 0;
-        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+        for (int slot = 0; slot < Math.min(36, player.getInventory().getContainerSize()); slot++) {
             ItemStack stack = player.getInventory().getItem(slot);
             if (stack.isEmpty()) continue;
             String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
