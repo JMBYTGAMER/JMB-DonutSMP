@@ -438,7 +438,7 @@ public final class JmbMarket {
         for (Order order : orders) {
             if (order.amount <= 0 && order.escrowRemaining > 0.0) refundOrder(order);
         }
-        orders.removeIf(order -> order.amount <= 0);
+        orders.removeIf(order -> order.amount <= 0 && order.escrowRemaining <= 0.0);
         listings.removeIf(listing -> listing.amount <= 0);
     }
 
@@ -1370,6 +1370,21 @@ public final class JmbMarket {
                     String.valueOf(System.currentTimeMillis())));
             if (nextId < 1) throw new IllegalStateException("Invalid market identifier sequence");
 
+            // Restore dynamically registered items (including modded registry items)
+            // before loading their price and supply/demand history.
+            for (String propertyName : properties.stringPropertyNames()) {
+                if (!propertyName.startsWith("price.")) continue;
+                String itemId = propertyName.substring("price.".length());
+                if (itemId.isBlank()) throw new IllegalStateException("Invalid dynamic market item id");
+                if (!market.containsKey(itemId)) {
+                    double basePrice = Double.parseDouble(properties.getProperty("base." + itemId, "100.0"));
+                    if (!Double.isFinite(basePrice) || basePrice <= 0) {
+                        throw new IllegalStateException("Invalid base price for " + itemId);
+                    }
+                    market.put(itemId, new MarketItem(itemId, basePrice));
+                }
+            }
+
             for (MarketItem item : market.values()) {
                 item.price = Double.parseDouble(properties.getProperty("price." + item.id,
                         String.valueOf(item.basePrice)));
@@ -1605,6 +1620,7 @@ public final class JmbMarket {
         properties.setProperty("lastPriceUpdate", String.valueOf(lastPriceUpdate));
 
         for (MarketItem item : market.values()) {
+            properties.setProperty("base." + item.id, String.valueOf(item.basePrice));
             properties.setProperty("price." + item.id, String.valueOf(item.price));
             properties.setProperty("previous." + item.id, String.valueOf(item.previousPrice));
             properties.setProperty("demand." + item.id, String.valueOf(item.demand));
