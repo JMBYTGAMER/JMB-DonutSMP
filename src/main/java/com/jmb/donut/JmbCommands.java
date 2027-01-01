@@ -197,6 +197,100 @@ public final class JmbCommands {
             return 1;
         }));
 
+        dispatcher.register(Commands.literal("sellall").executes(context -> {
+            ServerPlayer player = context.getSource().getPlayerOrException();
+            try {
+                double payout = market.sellAll(player);
+                player.sendSystemMessage(Component.literal("§aSold all supported market items for §e$"
+                        + String.format(Locale.US, "%.2f", payout) + "§a."));
+                return 1;
+            } catch (Exception exception) {
+                player.sendSystemMessage(Component.literal("§c" + exception.getMessage()));
+                return 0;
+            }
+        }));
+
+        dispatcher.register(Commands.literal("worth").executes(context -> {
+            ServerPlayer player = context.getSource().getPlayerOrException();
+            double worth = market.worthInHand(player);
+            player.sendSystemMessage(Component.literal(worth <= 0
+                    ? "§cThat item is not traded in the JMB market."
+                    : "§6Sell value of your held stack: §a$" + String.format(Locale.US, "%.2f", worth)));
+            return worth > 0 ? 1 : 0;
+        }));
+
+        dispatcher.register(Commands.literal("stats").executes(context -> {
+            ServerPlayer player = context.getSource().getPlayerOrException();
+            context.getSource().sendSystemMessage(Component.literal(market.statsText(player)));
+            return 1;
+        }));
+
+        dispatcher.register(Commands.literal("daily").executes(context -> {
+            ServerPlayer player = context.getSource().getPlayerOrException();
+            if (!market.claimDaily(player)) {
+                player.sendSystemMessage(Component.literal(market.dailyText(player)));
+            }
+            return 1;
+        }));
+
+        dispatcher.register(Commands.literal("job")
+                .executes(context -> {
+                    ServerPlayer player = context.getSource().getPlayerOrException();
+                    context.getSource().sendSystemMessage(Component.literal(market.jobText(player)));
+                    return 1;
+                })
+                .then(Commands.argument("name", StringArgumentType.word())
+                .executes(context -> {
+                    ServerPlayer player = context.getSource().getPlayerOrException();
+                    try {
+                        player.sendSystemMessage(Component.literal(market.chooseJob(player,
+                                StringArgumentType.getString(context, "name"))));
+                        return 1;
+                    } catch (Exception exception) {
+                        player.sendSystemMessage(Component.literal("§c" + exception.getMessage()));
+                        return 0;
+                    }
+                })));
+
+        dispatcher.register(Commands.literal("crate")
+                .executes(context -> {
+                    ServerPlayer player = context.getSource().getPlayerOrException();
+                    context.getSource().sendSystemMessage(Component.literal(market.crateText(player)));
+                    return 1;
+                })
+                .then(Commands.literal("open").executes(context -> {
+                    ServerPlayer player = context.getSource().getPlayerOrException();
+                    player.sendSystemMessage(Component.literal(market.openCrate(player)));
+                    return 1;
+                })));
+
+        dispatcher.register(Commands.literal("bounty")
+                .executes(context -> {
+                    ServerPlayer player = context.getSource().getPlayerOrException();
+                    context.getSource().sendSystemMessage(Component.literal(market.bountyText()));
+                    context.getSource().sendSystemMessage(Component.literal(market.bountyOf(player)));
+                    return 1;
+                })
+                .then(Commands.literal("set")
+                .then(Commands.argument("player", net.minecraft.commands.arguments.EntityArgument.player())
+                .then(Commands.argument("amount", DoubleArgumentType.doubleArg(10.0, 1000000.0))
+                .executes(context -> {
+                    ServerPlayer issuer = context.getSource().getPlayerOrException();
+                    ServerPlayer target = net.minecraft.commands.arguments.EntityArgument.getPlayer(context, "player");
+                    double amount = DoubleArgumentType.getDouble(context, "amount");
+                    try {
+                        market.placeBounty(issuer, target, amount);
+                        issuer.sendSystemMessage(Component.literal("§aBounty placed: §e$"
+                                + String.format(Locale.US, "%.2f", amount) + " §aon " + target.getScoreboardName() + "."));
+                        target.sendSystemMessage(Component.literal("§cA bounty of §e$"
+                                + String.format(Locale.US, "%.2f", amount) + " §cwas placed on you!"));
+                        return 1;
+                    } catch (Exception exception) {
+                        issuer.sendSystemMessage(Component.literal("§c" + exception.getMessage()));
+                        return 0;
+                    }
+                })))));
+
         dispatcher.register(Commands.literal("baltop").executes(context -> {
             var balances = market.balances();
             context.getSource().sendSystemMessage(Component.literal("§6§lJMB BALTOP"));
