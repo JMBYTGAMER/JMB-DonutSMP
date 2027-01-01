@@ -77,7 +77,13 @@ public final class JmbMarket {
     public void start(MinecraftServer minecraftServer) {
         server = minecraftServer;
         saveFile = server.getWorldPath(LevelResource.ROOT).resolve("jmb_donutsmp.properties");
+
+        // A Minecraft client can open several single-player worlds in one JVM.
+        // Clear the previous world's in-memory economy before reading this world's
+        // save, otherwise data from a world without an existing save could leak.
+        market.clear();
         seedMarket();
+        resetLoadedState();
         load();
         initializeBots();
 
