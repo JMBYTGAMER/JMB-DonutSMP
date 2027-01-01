@@ -33,7 +33,7 @@ public final class JmbMenus {
         player.sendSystemMessage(line("================================================", MUTED));
         player.sendSystemMessage(Component.literal("          ◆ JMB DONUTSMP ◆")
                 .withStyle(Style.EMPTY.withColor(TextColor.fromRgb(GOLD)).withBold(true)));
-        player.sendSystemMessage(Component.literal("       OFFLINE SURVIVAL NETWORK")
+        player.sendSystemMessage(Component.literal("       SURVIVAL ECONOMY  •  PLAYER AUCTIONS")
                 .withStyle(Style.EMPTY.withColor(TextColor.fromRgb(CYAN)).withBold(true)));
         player.sendSystemMessage(line("================================================", MUTED));
 
@@ -66,7 +66,7 @@ public final class JmbMenus {
                 button("SHOP", "/shop", "Browse items and shop prices.", GOLD),
                 button("MARKET", "/market", "View live market prices and trends.", CYAN)));
         player.sendSystemMessage(row(
-                button("AUCTION", "/ah", "Browse player and trader listings.", PURPLE),
+                button("AUCTION HOUSE", "/ah", "Browse player and trader listings by price.", PURPLE),
                 button("ORDERS", "/orders", "View active buy orders.", CYAN),
                 button("TRADERS", "/traders", "Meet the five offline trader agents.", GOLD)));
         player.sendSystemMessage(row(
@@ -109,10 +109,10 @@ public final class JmbMenus {
         helpRow(player, "Trading", "Check held-stack value", "/worth", GOLD);
         helpRow(player, "Auction", "Browse live listings", "/ah", PURPLE);
         helpRow(player, "Auction", "Search listings by item", "/ah search <item>", PURPLE);
-        helpRow(player, "Auction", "List the held item", "/ah list <item> <amount> <price>", PURPLE);
+        helpRow(player, "Auction", "List held items (price per item; 500k or 1m)", "/ah list <item> <amount> <price>", PURPLE);
         helpRow(player, "Auction", "Buy a listing", "/ah buy <id> [amount]", PURPLE);
         helpRow(player, "Auction", "Cancel your listing", "/ah cancel <id>", PURPLE);
-        helpRow(player, "Orders", "Create a buy order (supports 1m, 500k)", "/order <item> <amount> <maxPrice>", CYAN);
+        helpRow(player, "Orders", "Create an escrow buy order (supports 1m, 500k)", "/order <item> <amount> <maxPrice>", CYAN);
         helpRow(player, "Orders", "View your own escrow and orders", "/orders mine", CYAN);
         helpRow(player, "Orders", "Cancel a buy order", "/ordercancel <id>", CYAN);
         helpRow(player, "Progress", "Claim daily reward", "/daily", GREEN);
