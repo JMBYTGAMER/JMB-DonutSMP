@@ -1,6 +1,6 @@
 # JMB DonutSMP Offline
 
-## Version 2.0.0 — safer updates and persistent data
+## Version 2.1.0 — LAN player economy and safer updates
 
 - Keeps the existing world data file name `jmb_donutsmp.properties` so updates can read the same economy, player accounts, auctions, orders, mailbox, bounties and AI progress.
 - Adds a rolling automatic save copy at `jmb_donutsmp.properties.bak` before replacing the current data file.
@@ -12,17 +12,24 @@
 
 A lightweight, Donut-inspired survival economy and AI-player simulation for **Minecraft Java 1.21.11 + Fabric**. Built to avoid unnecessary work on low-memory computers and to run completely offline.
 
-## What's included in 2.0.0
+## What's included in 2.1.0
 
 - **Styled tab list** — JMB header and footer, real-player count, and four clearly labelled AI survivor profiles.
 - **AI survivor progression** — Miner, Farmer, Hunter and Explorer profiles gather role-based resources, level up, keep loot and occasionally sell common supplies.
 - **Better AI loot** — rare finds become more likely as a survivor levels up. Loot and progression persist with the world.
+- **LAN player economy** — connected players on the same hosted world share accounts, balances, market activity, auctions and buy orders.
+- **Player balance lookup** — `/bal [player]` and `/balance [player]` show your balance or a saved player's balance by username.
+- **Flexible payments** — `/pay <online-player> <amount>` supports regular amounts plus `k`, `m` and `b` suffixes (for example `500k`, `1m`, `2.5m`, `1b`), with payment-overflow checks.
 - **Low-memory scheduling** — no offline catch-up loops on startup, no per-tick market work, and no repeated save when there are no expired records.
 - **Lower-cost market matching** — listing asks are indexed and sorted once per matching pass instead of rescanning the full listing list for every order.
 - **Bounded market state** — maximum 500 active auction listings and 500 active buy orders.
 - **Clickable dashboard** — use `/jmb` or `/menu`.
 - **In-game command guide** — use `/jmb help`.
 - Five offline market traders, dynamic prices, player auctions, escrow-backed orders, jobs, daily rewards, crates, bounties, mailbox and statistics.
+
+## LAN multiplayer
+
+To play with a friend, install the same Minecraft 1.21.11 Fabric setup, Fabric API and JMB DonutSMP 2.1.0 JAR on both computers. The host opens the single-player world to LAN; the friend joins from Minecraft's Multiplayer screen. Both players use the host world's one shared JMB economy and save file. A player must join the world once to create their saved account. `/pay` requires the recipient to be online; `/bal PlayerName` can display a previously saved account while that player is offline. LAN discovery still depends on both computers being on a network that allows local connections and the host's firewall.
 
 ## AI player behaviour — important detail
 
@@ -63,7 +70,7 @@ The mod's own work is kept small, but **no mod can guarantee smooth Minecraft pe
 
 1. Install Fabric Loader for Minecraft 1.21.11.
 2. Install the matching Fabric API.
-3. Put `jmb-donutsmp-offline-2.0.0.jar` in your Fabric `mods` folder.
+3. Put `jmb-donutsmp-offline-2.1.0.jar` in your Fabric `mods` folder.
 4. Launch the world or server.
 
 For a single-player world, put the mod in your local instance's `mods` folder. For a dedicated server, put it in the server's `mods` folder. The dashboard and tab list are server-driven; no separate client companion mod is required.
@@ -77,8 +84,8 @@ For a single-player world, put the mod in your local instance's `mods` folder. F
 | `/jmb` or `/menu` | Open the clickable dashboard |
 | `/jmb help` | Open the in-game command guide |
 | `/aiplayers` | View the four AI survivors and their loot |
-| `/balance` | View your balance |
-| `/pay <player> <amount>` | Pay another player |
+| `/balance [player]` or `/bal [player]` | View your balance or another saved player's balance |
+| `/pay <online-player> <amount>` | Pay a connected player; supports `500k`, `1m`, `2.5m`, `1b` and plain amounts |
 | `/shop` | Browse shop prices |
 | `/shop buy <item> <amount>` | Buy items |
 | `/sell <item> <amount>` | Sell items held in your main hand |
