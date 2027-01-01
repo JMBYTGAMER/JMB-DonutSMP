@@ -5,8 +5,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.WorldSavePath;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.storage.LevelResource;
 
 import java.io.*;
 import java.nio.file.Files;
@@ -30,7 +30,7 @@ public final class JmbMarket {
     public void start(MinecraftServer server) {
         setServer(server);
         try {
-            saveFile = server.getSavePath(WorldSavePath.ROOT).resolve("jmb_donutsmp.properties");
+            saveFile = server.getWorldPath(LevelResource.ROOT).resolve("jmb_donutsmp.properties");
             load();
             long elapsed = Math.max(0, System.currentTimeMillis() - lastMarketUpdate);
             int cycles = (int)Math.min(1440, elapsed / 60_000L);
@@ -149,8 +149,8 @@ public final class JmbMarket {
 
     public void registerPlayer(ServerPlayer p) {
         Account a = accounts.get(p.getUUID());
-        if (a == null) accounts.put(p.getUUID(), new Account(p.getUUID(), p.getGameProfile().getName(), 1000.0));
-        else a.name = p.getGameProfile().getName();
+        if (a == null) accounts.put(p.getUUID(), new Account(p.getUUID(), p.getScoreboardName(), 1000.0));
+        else a.name = p.getScoreboardName();
         save();
     }
 
@@ -212,7 +212,7 @@ public final class JmbMarket {
         }
         held.shrink(amount);
         long id = nextId++;
-        listings.add(new Listing(id, p.getGameProfile().getName(), itemId, amount, price));
+        listings.add(new Listing(id, p.getScoreboardName(), itemId, amount, price));
         mi(itemId).supply += amount;
         save();
         return id;
@@ -228,7 +228,7 @@ public final class JmbMarket {
         if (isBot(l.seller)) botMoney.put(l.seller, botMoney.getOrDefault(l.seller, 1_000_000.0) + total);
         Account seller = accountByName(l.seller);
         if (seller != null) seller.balance += total;
-        deliverToOnlinePlayer(p.getGameProfile().getName(), l.item, l.amount);
+        deliverToOnlinePlayer(p.getScoreboardName(), l.item, l.amount);
         mi(l.item).demand += l.amount;
         listings.remove(l);
         save();
@@ -242,7 +242,7 @@ public final class JmbMarket {
         if (a.balance < reserved) throw new IllegalArgumentException("You need enough money to reserve the order.");
         a.balance -= reserved;
         long id = nextId++;
-        orders.add(new Order(id, p.getGameProfile().getName(), itemId, amount, maxPrice));
+        orders.add(new Order(id, p.getScoreboardName(), itemId, amount, maxPrice));
         mi(itemId).demand += amount;
         save();
         return id;
@@ -279,7 +279,7 @@ public final class JmbMarket {
     private void deliverToOnlinePlayer(String name, String itemId, int amount) {
         if (CURRENT_SERVER == null) return;
         for (ServerPlayer p : CURRENT_SERVER.getPlayerList().getPlayers()) {
-            if (p.getGameProfile().getName().equalsIgnoreCase(name)) {
+            if (p.getScoreboardName().equalsIgnoreCase(name)) {
                 Item item = item(itemId);
                 while (amount > 0) {
                     int n = Math.min(amount, item.getDefaultMaxStackSize());
@@ -311,7 +311,7 @@ public final class JmbMarket {
         return new ArrayList<>(market.values()).get(ThreadLocalRandom.current().nextInt(market.size()));
     }
     private Item item(String id) {
-        return BuiltInRegistries.ITEM.get(ResourceLocation.parse(id));
+        return BuiltInRegistries.ITEM.get(Identifier.parse(id));
     }
 
     private void seedMarket() {
