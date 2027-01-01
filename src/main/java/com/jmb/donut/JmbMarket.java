@@ -790,6 +790,18 @@ public final class JmbMarket {
                 : "§a" + total + " item(s) are waiting. Use /mail to claim what fits in your inventory.");
     }
 
+    public String dashboardStatus() {
+        int onlinePlayers = server == null ? 0 : server.getPlayerList().getPlayerCount();
+        long now = System.currentTimeMillis();
+        long activeListings = listings.stream().filter(listing -> listing.amount > 0)
+                .filter(listing -> listing.expiresAt <= 0 || listing.expiresAt > now).count();
+        long activeOrders = orders.stream().filter(order -> order.amount > 0)
+                .filter(order -> order.expiresAt <= 0 || order.expiresAt > now).count();
+        return "§bONLINE §f" + onlinePlayers
+                + " §8│ §dAUCTIONS §f" + activeListings
+                + " §8│ §6BUY ORDERS §f" + activeOrders;
+    }
+
     public String marketText() {
         StringBuilder text = new StringBuilder("§6§lJMB LIVE MARKET§r\n§7Prices change with supply, demand and trader activity.\n");
         market.values().stream()
