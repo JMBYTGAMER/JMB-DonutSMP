@@ -3,178 +3,248 @@ package com.jmb.donut;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.Permissions;
+
+import java.util.Locale;
 
 public final class JmbCommands {
     private JmbCommands() {}
 
-    public static void register(CommandDispatcher<CommandSourceStack> d, JmbMarket m) {
-        d.register(Commands.literal("balance").executes(c -> {
-            ServerPlayer p = c.getSource().getPlayerOrException();
-            m.register(p, c.getSource().getServer());
-            double b = m.account(p).balance;
-            p.sendSystemMessage(net.minecraft.network.chat.Component.literal("§6JMB Balance: §a$" + String.format("%.2f", b)));
+    public static void register(CommandDispatcher<CommandSourceStack> dispatcher, JmbMarket market) {
+        dispatcher.register(Commands.literal("balance").executes(context -> {
+            ServerPlayer player = context.getSource().getPlayerOrException();
+            market.register(player, context.getSource().getServer());
+            context.getSource().sendSystemMessage(Component.literal(
+                    "§6JMB Balance: §a$" + String.format(Locale.US, "%.2f", market.account(player).balance)));
             return 1;
         }));
 
-        d.register(Commands.literal("bal").executes(c -> d.getRoot().getChild("balance").getCommand().run(c)));
+        dispatcher.register(Commands.literal("bal").executes(context ->
+                dispatcher.getRoot().getChild("balance").getCommand().run(context)));
 
-        d.register(Commands.literal("pay")
-            .then(Commands.argument("player", net.minecraft.commands.arguments.EntityArgument.player())
-            .then(Commands.argument("amount", DoubleArgumentType.doubleArg(0.01))
-            .executes(c -> {
-                ServerPlayer from = c.getSource().getPlayerOrException();
-                ServerPlayer to = net.minecraft.commands.arguments.EntityArgument.getPlayer(c, "player");
-                try {
-                    m.pay(from, to, DoubleArgumentType.getDouble(c, "amount"));
-                    from.sendSystemMessage(net.minecraft.network.chat.Component.literal("§aPayment sent."));
-                    to.sendSystemMessage(net.minecraft.network.chat.Component.literal("§aYou received a JMB payment."));
-                    return 1;
-                } catch (Exception e) {
-                    from.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c" + e.getMessage()));
-                    return 0;
-                }
-            }))));
+        dispatcher.register(Commands.literal("pay")
+                .then(Commands.argument("player", net.minecraft.commands.arguments.EntityArgument.player())
+                .then(Commands.argument("amount", DoubleArgumentType.doubleArg(0.01))
+                .executes(context -> {
+                    ServerPlayer sender = context.getSource().getPlayerOrException();
+                    ServerPlayer receiver = net.minecraft.commands.arguments.EntityArgument.getPlayer(context, "player");
+                    try {
+                        market.pay(sender, receiver, DoubleArgumentType.getDouble(context, "amount"));
+                        sender.sendSystemMessage(Component.literal("§aPayment sent."));
+                        receiver.sendSystemMessage(Component.literal("§aYou received a JMB payment."));
+                        return 1;
+                    } catch (Exception exception) {
+                        sender.sendSystemMessage(Component.literal("§c" + exception.getMessage()));
+                        return 0;
+                    }
+                }))));
 
-        d.register(Commands.literal("sell")
-            .then(Commands.argument("item", StringArgumentType.word())
-            .then(Commands.argument("amount", IntegerArgumentType.integer(1))
-            .executes(c -> {
-                ServerPlayer p = c.getSource().getPlayerOrException();
-                try {
-                    m.register(p, c.getSource().getServer());
-                    String item = StringArgumentType.getString(c, "item");
-                    int amount = IntegerArgumentType.getInteger(c, "amount");
-                    double before = m.account(p).balance;
-                    m.sell(p, item, amount);
-                    p.sendSystemMessage(net.minecraft.network.chat.Component.literal("§aSold for §e$" + String.format("%.2f", m.account(p).balance - before)));
-                    return 1;
-                } catch (Exception e) {
-                    p.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c" + e.getMessage()));
-                    return 0;
-                }
-            }))));
-
-        d.register(Commands.literal("shop")
-            .executes(c -> {
-                c.getSource().sendSystemMessage(net.minecraft.network.chat.Component.literal(m.marketText()));
-                return 1;
-            })
-            .then(Commands.literal("buy")
+        dispatcher.register(Commands.literal("sell")
                 .then(Commands.argument("item", StringArgumentType.word())
                 .then(Commands.argument("amount", IntegerArgumentType.integer(1))
-                .executes(c -> {
-                    ServerPlayer p = c.getSource().getPlayerOrException();
+                .executes(context -> {
+                    ServerPlayer player = context.getSource().getPlayerOrException();
                     try {
-                        m.register(p, c.getSource().getServer());
-                        String itemId = StringArgumentType.getString(c, "item");
-                        int amount = IntegerArgumentType.getInteger(c, "amount");
-                        double price = m.shopBuy(p, itemId, amount);
-                        p.sendSystemMessage(net.minecraft.network.chat.Component.literal(
-                                "§aBought §e" + amount + " §f" + itemId + " §afor §e$" + String.format("%.2f", price)));
+                        market.register(player, context.getSource().getServer());
+                        double payout = market.sell(player, StringArgumentType.getString(context, "item"),
+                                IntegerArgumentType.getInteger(context, "amount"));
+                        player.sendSystemMessage(Component.literal("§aSold successfully for §e$"
+                                + String.format(Locale.US, "%.2f", payout) + "§a."));
                         return 1;
-                    } catch (Exception e) {
-                        p.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c" + e.getMessage()));
+                    } catch (Exception exception) {
+                        player.sendSystemMessage(Component.literal("§c" + exception.getMessage()));
+                        return 0;
+                    }
+                }))));
+
+        dispatcher.register(Commands.literal("shop")
+                .executes(context -> {
+                    context.getSource().sendSystemMessage(Component.literal(market.marketText()));
+                    return 1;
+                })
+                .then(Commands.literal("buy")
+                .then(Commands.argument("item", StringArgumentType.word())
+                .then(Commands.argument("amount", IntegerArgumentType.integer(1, 2304))
+                .executes(context -> {
+                    ServerPlayer player = context.getSource().getPlayerOrException();
+                    try {
+                        double total = market.shopBuy(player, StringArgumentType.getString(context, "item"),
+                                IntegerArgumentType.getInteger(context, "amount"));
+                        player.sendSystemMessage(Component.literal("§aPurchase complete · paid §e$"
+                                + String.format(Locale.US, "%.2f", total) + "§a."));
+                        return 1;
+                    } catch (Exception exception) {
+                        player.sendSystemMessage(Component.literal("§c" + exception.getMessage()));
                         return 0;
                     }
                 })))));
 
-        d.register(Commands.literal("market")
-            .executes(c -> {
-                c.getSource().sendSystemMessage(net.minecraft.network.chat.Component.literal(m.marketText()));
-                return 1;
-            }));
+        LiteralArgumentBuilder<CommandSourceStack> marketCommand = Commands.literal("market")
+                .executes(context -> {
+                    context.getSource().sendSystemMessage(Component.literal(market.marketText()));
+                    return 1;
+                });
+        marketCommand.then(Commands.argument("item", StringArgumentType.word()).executes(context -> {
+            context.getSource().sendSystemMessage(Component.literal(
+                    market.marketText(StringArgumentType.getString(context, "item"))));
+            return 1;
+        }));
+        dispatcher.register(marketCommand);
 
-        d.register(Commands.literal("ah")
-            .executes(c -> {
-                c.getSource().sendSystemMessage(net.minecraft.network.chat.Component.literal(m.ahText()));
-                return 1;
-            })
-            .then(Commands.literal("list")
+        LiteralArgumentBuilder<CommandSourceStack> auction = Commands.literal("ah")
+                .executes(context -> {
+                    context.getSource().sendSystemMessage(Component.literal(market.ahText()));
+                    return 1;
+                });
+
+        auction.then(Commands.literal("list")
                 .then(Commands.argument("item", StringArgumentType.word())
-                .then(Commands.argument("amount", IntegerArgumentType.integer(1))
+                .then(Commands.argument("amount", IntegerArgumentType.integer(1, 2304))
                 .then(Commands.argument("price", DoubleArgumentType.doubleArg(0.01))
-                .executes(c -> {
-                    ServerPlayer p = c.getSource().getPlayerOrException();
+                .executes(context -> {
+                    ServerPlayer player = context.getSource().getPlayerOrException();
                     try {
-                        m.register(p, c.getSource().getServer());
-                        long id = m.list(p, StringArgumentType.getString(c, "item"),
-                                IntegerArgumentType.getInteger(c, "amount"),
-                                DoubleArgumentType.getDouble(c, "price"));
-                        p.sendSystemMessage(net.minecraft.network.chat.Component.literal("§aAH listing created: §e#" + id));
+                        long id = market.list(player, StringArgumentType.getString(context, "item"),
+                                IntegerArgumentType.getInteger(context, "amount"),
+                                DoubleArgumentType.getDouble(context, "price"));
+                        player.sendSystemMessage(Component.literal("§aAuction listing created: §e#" + id));
                         return 1;
-                    } catch (Exception e) {
-                        p.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c" + e.getMessage()));
+                    } catch (Exception exception) {
+                        player.sendSystemMessage(Component.literal("§c" + exception.getMessage()));
                         return 0;
                     }
-                })))))
-            .then(Commands.literal("buy")
-                .then(Commands.argument("id", com.mojang.brigadier.arguments.LongArgumentType.longArg(1))
-                .executes(c -> {
-                    ServerPlayer p = c.getSource().getPlayerOrException();
-                    m.register(p, c.getSource().getServer());
-                    boolean ok = m.buyListing(p, com.mojang.brigadier.arguments.LongArgumentType.getLong(c, "id"));
-                    p.sendSystemMessage(net.minecraft.network.chat.Component.literal(ok ? "§aPurchase complete." : "§cListing unavailable or you cannot afford it."));
-                    return ok ? 1 : 0;
-                }))));
+                })))));
 
-        d.register(Commands.literal("order")
-            .then(Commands.argument("item", StringArgumentType.word())
-            .then(Commands.argument("amount", IntegerArgumentType.integer(1))
-            .then(Commands.argument("maxPrice", DoubleArgumentType.doubleArg(0.01))
-            .executes(c -> {
-                ServerPlayer p = c.getSource().getPlayerOrException();
-                try {
-                    m.register(p, c.getSource().getServer());
-                    long id = m.createOrder(p, StringArgumentType.getString(c, "item"),
-                            IntegerArgumentType.getInteger(c, "amount"),
-                            DoubleArgumentType.getDouble(c, "maxPrice"));
-                    p.sendSystemMessage(net.minecraft.network.chat.Component.literal("§aBuy order created: §e#" + id));
-                    return 1;
-                } catch (Exception e) {
-                    p.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c" + e.getMessage()));
-                    return 0;
-                }
-            })))));
+        auction.then(Commands.literal("buy")
+                .then(Commands.argument("id", LongArgumentType.longArg(1))
+                .executes(context -> buyAuction(context.getSource().getPlayerOrException(), market,
+                        LongArgumentType.getLong(context, "id"), -1))
+                .then(Commands.argument("amount", IntegerArgumentType.integer(1, 2304))
+                .executes(context -> buyAuction(context.getSource().getPlayerOrException(), market,
+                        LongArgumentType.getLong(context, "id"),
+                        IntegerArgumentType.getInteger(context, "amount"))))));
 
-        d.register(Commands.literal("orders").executes(c -> {
-            c.getSource().sendSystemMessage(net.minecraft.network.chat.Component.literal(m.orderText()));
+        auction.then(Commands.literal("cancel")
+                .then(Commands.argument("id", LongArgumentType.longArg(1))
+                .executes(context -> {
+                    ServerPlayer player = context.getSource().getPlayerOrException();
+                    boolean cancelled = market.cancelListing(player, LongArgumentType.getLong(context, "id"));
+                    player.sendSystemMessage(Component.literal(cancelled
+                            ? "§aListing cancelled and its items were returned to your mailbox."
+                            : "§cYou do not own that active listing."));
+                    return cancelled ? 1 : 0;
+                })));
+
+        auction.then(Commands.literal("mine").executes(context -> {
+            ServerPlayer player = context.getSource().getPlayerOrException();
+            context.getSource().sendSystemMessage(Component.literal(market.myListingsText(player)));
+            return 1;
+        }));
+        dispatcher.register(auction);
+
+        dispatcher.register(Commands.literal("order")
+                .then(Commands.argument("item", StringArgumentType.word())
+                .then(Commands.argument("amount", IntegerArgumentType.integer(1, 2304))
+                .then(Commands.argument("maxPrice", DoubleArgumentType.doubleArg(0.01))
+                .executes(context -> {
+                    ServerPlayer player = context.getSource().getPlayerOrException();
+                    try {
+                        long id = market.createOrder(player, StringArgumentType.getString(context, "item"),
+                                IntegerArgumentType.getInteger(context, "amount"),
+                                DoubleArgumentType.getDouble(context, "maxPrice"));
+                        player.sendSystemMessage(Component.literal("§aBuy order created: §e#" + id
+                                + " §7· your money is held safely in escrow."));
+                        return 1;
+                    } catch (Exception exception) {
+                        player.sendSystemMessage(Component.literal("§c" + exception.getMessage()));
+                        return 0;
+                    }
+                })))));
+
+        dispatcher.register(Commands.literal("ordercancel")
+                .then(Commands.argument("id", LongArgumentType.longArg(1))
+                .executes(context -> {
+                    ServerPlayer player = context.getSource().getPlayerOrException();
+                    boolean cancelled = market.cancelOrder(player, LongArgumentType.getLong(context, "id"));
+                    player.sendSystemMessage(Component.literal(cancelled
+                            ? "§aOrder cancelled · remaining escrow refunded."
+                            : "§cYou do not own that active order."));
+                    return cancelled ? 1 : 0;
+                })));
+
+        dispatcher.register(Commands.literal("orders").executes(context -> {
+            context.getSource().sendSystemMessage(Component.literal(market.orderText()));
             return 1;
         }));
 
-        d.register(Commands.literal("baltop").executes(c -> {
-            var list = m.balances();
-            c.getSource().sendSystemMessage(net.minecraft.network.chat.Component.literal("§6§lJMB BALTOP"));
-            for (int i = 0; i < Math.min(10, list.size()); i++) {
-                var a = list.get(i);
-                c.getSource().sendSystemMessage(net.minecraft.network.chat.Component.literal(
-                    "§e#" + (i + 1) + " §f" + a.name + " §a$" + String.format("%.2f", a.balance)));
+        dispatcher.register(Commands.literal("mail").executes(context -> {
+            ServerPlayer player = context.getSource().getPlayerOrException();
+            int delivered = market.claimMailbox(player);
+            player.sendSystemMessage(Component.literal("§6JMB Mailbox: §a" + delivered
+                    + " item(s) delivered. §7" + market.mailText(player).replace("§6§lJMB MAILBOX§r\n", "")));
+            return 1;
+        }));
+
+        dispatcher.register(Commands.literal("traders").executes(context -> {
+            context.getSource().sendSystemMessage(Component.literal(market.traderText()));
+            return 1;
+        }));
+
+        dispatcher.register(Commands.literal("baltop").executes(context -> {
+            var balances = market.balances();
+            context.getSource().sendSystemMessage(Component.literal("§6§lJMB BALTOP"));
+            for (int i = 0; i < Math.min(10, balances.size()); i++) {
+                Account account = balances.get(i);
+                context.getSource().sendSystemMessage(Component.literal("§e#" + (i + 1) + " §f"
+                        + account.name + " §a$" + String.format(Locale.US, "%.2f", account.balance)));
             }
             return 1;
         }));
 
-        d.register(Commands.literal("jmbadmin")
-            .requires(s -> s.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
-            .then(Commands.literal("give")
+        dispatcher.register(Commands.literal("jmbadmin")
+                .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                .then(Commands.literal("give")
                 .then(Commands.argument("player", net.minecraft.commands.arguments.EntityArgument.player())
-                .then(Commands.argument("amount", DoubleArgumentType.doubleArg())
-                .executes(c -> {
-                    ServerPlayer p = net.minecraft.commands.arguments.EntityArgument.getPlayer(c, "player");
-                    m.give(p, DoubleArgumentType.getDouble(c, "amount"));
-                    c.getSource().sendSystemMessage(net.minecraft.network.chat.Component.literal("§aBalance updated."));
-                    return 1;
+                .then(Commands.argument("amount", DoubleArgumentType.doubleArg(0.01))
+                .executes(context -> {
+                    ServerPlayer player = net.minecraft.commands.arguments.EntityArgument.getPlayer(context, "player");
+                    try {
+                        market.give(player, DoubleArgumentType.getDouble(context, "amount"));
+                        context.getSource().sendSystemMessage(Component.literal("§aBalance updated."));
+                        return 1;
+                    } catch (Exception exception) {
+                        context.getSource().sendSystemMessage(Component.literal("§c" + exception.getMessage()));
+                        return 0;
+                    }
                 }))))
-            .then(Commands.literal("price")
+                .then(Commands.literal("price")
                 .then(Commands.argument("item", StringArgumentType.word())
                 .then(Commands.argument("price", DoubleArgumentType.doubleArg(0.01))
-                .executes(c -> {
-                    m.setPrice(StringArgumentType.getString(c, "item"), DoubleArgumentType.getDouble(c, "price"));
-                    c.getSource().sendSystemMessage(net.minecraft.network.chat.Component.literal("§aMarket price updated."));
-                    return 1;
+                .executes(context -> {
+                    try {
+                        market.setPrice(StringArgumentType.getString(context, "item"),
+                                DoubleArgumentType.getDouble(context, "price"));
+                        context.getSource().sendSystemMessage(Component.literal("§aMarket price updated."));
+                        return 1;
+                    } catch (Exception exception) {
+                        context.getSource().sendSystemMessage(Component.literal("§c" + exception.getMessage()));
+                        return 0;
+                    }
                 })))));
+    }
+
+    private static int buyAuction(ServerPlayer player, JmbMarket market, long id, int amount) {
+        boolean bought = market.buyListing(player, id, amount);
+        player.sendSystemMessage(Component.literal(bought
+                ? "§aPurchase complete. Items were sent to your inventory/mailbox."
+                : "§cListing unavailable, invalid amount, or insufficient funds."));
+        return bought ? 1 : 0;
     }
 }
