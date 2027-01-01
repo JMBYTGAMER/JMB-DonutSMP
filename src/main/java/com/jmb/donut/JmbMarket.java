@@ -18,9 +18,11 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.Properties;
 import java.util.UUID;
 import java.time.LocalDate;
@@ -31,8 +33,13 @@ public final class JmbMarket {
     private static final double STARTING_BALANCE = 1000.0;
     private static final double SHOP_MARKUP = 1.12;
     private static final double SELL_PAYOUT = 0.90;
-    private static final long CYCLE_MILLIS = 60_000L;
-    private static final long PRICE_MILLIS = 300_000L;
+    // Server-tick schedules avoid wall-clock checks and offline catch-up spikes.
+    private static final long TRADER_INTERVAL_TICKS = 2_400L;
+    private static final long AI_PLAYER_INTERVAL_TICKS = 2_400L;
+    private static final long PRICE_INTERVAL_TICKS = 6_000L;
+    private static final long EXPIRY_INTERVAL_TICKS = 1_200L;
+    private static final int MAX_ACTIVE_LISTINGS = 500;
+    private static final int MAX_ACTIVE_ORDERS = 500;
 
     private final Map<UUID, Account> accounts = new HashMap<>();
     private final Map<String, MarketItem> market = new HashMap<>();
@@ -49,8 +56,19 @@ public final class JmbMarket {
             new OfflineTraderAI("SMPTrader", OfflineTraderAI.Style.MOMENTUM, ""),
             new OfflineTraderAI("NightTrader", OfflineTraderAI.Style.HIGH_RISK, "")
     );
+    private final List<OfflinePlayerAI> aiPlayers = List.of(
+            new OfflinePlayerAI("AI_Miner", OfflinePlayerAI.Role.MINER),
+            new OfflinePlayerAI("AI_Farmer", OfflinePlayerAI.Role.FARMER),
+            new OfflinePlayerAI("AI_Hunter", OfflinePlayerAI.Role.HUNTER),
+            new OfflinePlayerAI("AI_Explorer", OfflinePlayerAI.Role.EXPLORER)
+    );
 
     private long nextId = 1000;
+    private long serverTickCounter;
+    private long nextTraderTick = TRADER_INTERVAL_TICKS;
+    private long nextAiPlayerTick = AI_PLAYER_INTERVAL_TICKS;
+    private long nextPriceTick = PRICE_INTERVAL_TICKS;
+    private long nextExpiryTick = EXPIRY_INTERVAL_TICKS;
     private long lastMarketUpdate = System.currentTimeMillis();
     private long lastPriceUpdate = System.currentTimeMillis();
     private Path saveFile;
@@ -63,12 +81,16 @@ public final class JmbMarket {
         load();
         initializeBots();
 
-        long elapsed = Math.max(0L, System.currentTimeMillis() - lastMarketUpdate);
-        int catchupCycles = (int)Math.min(120L, elapsed / CYCLE_MILLIS);
-        for (int i = 0; i < catchupCycles; i++) runTraderCycle();
-
+        // Do not replay missed market cycles after downtime: that creates avoidable
+        // startup CPU spikes on low-memory computers.
+        serverTickCounter = 0L;
+        nextTraderTick = TRADER_INTERVAL_TICKS;
+        nextAiPlayerTick = AI_PLAYER_INTERVAL_TICKS;
+        nextPriceTick = PRICE_INTERVAL_TICKS;
+        nextExpiryTick = EXPIRY_INTERVAL_TICKS;
         expireStaleOrdersAndListings();
         lastMarketUpdate = System.currentTimeMillis();
+        lastPriceUpdate = lastMarketUpdate;
         save();
         System.out.println("[JMB DonutSMP] Offline economy and trader agents are ready.");
     }
@@ -80,21 +102,40 @@ public final class JmbMarket {
 
     public void tick(MinecraftServer minecraftServer) {
         server = minecraftServer;
+        serverTickCounter++;
+
+        // Heavy economy work runs on coarse intervals, never every game tick.
+        if (serverTickCounter % 20L != 0L) return;
+
         long now = System.currentTimeMillis();
+        boolean changed = false;
 
-        if (now - lastMarketUpdate >= CYCLE_MILLIS) {
+        if (serverTickCounter >= nextTraderTick) {
             runTraderCycle();
+            nextTraderTick = serverTickCounter + TRADER_INTERVAL_TICKS;
             lastMarketUpdate = now;
-            save();
+            changed = true;
         }
 
-        if (now - lastPriceUpdate >= PRICE_MILLIS) {
+        if (serverTickCounter >= nextAiPlayerTick) {
+            runAiPlayerCycle();
+            nextAiPlayerTick = serverTickCounter + AI_PLAYER_INTERVAL_TICKS;
+            changed = true;
+        }
+
+        if (serverTickCounter >= nextPriceTick) {
             market.values().forEach(item -> item.update(0.35, 3.5));
+            nextPriceTick = serverTickCounter + PRICE_INTERVAL_TICKS;
             lastPriceUpdate = now;
-            save();
+            changed = true;
         }
 
-        if (now % 15_000L < 50L) expireStaleOrdersAndListings();
+        if (serverTickCounter >= nextExpiryTick) {
+            changed |= expireStaleOrdersAndListings();
+            nextExpiryTick = serverTickCounter + EXPIRY_INTERVAL_TICKS;
+        }
+
+        if (changed) save();
     }
 
     public void onPlayerJoin(ServerPlayer player, MinecraftServer minecraftServer) {
@@ -139,13 +180,19 @@ public final class JmbMarket {
         MarketItem best = null;
         double bestScore = -Double.MAX_VALUE;
         Map<String, Integer> inventory = inventoryFor(trader.name);
-        for (MarketItem candidate : market.values()) {
-            boolean hasAsk = listings.stream().anyMatch(l ->
-                    l.seller.equalsIgnoreCase(trader.name) && l.item.equals(candidate.id));
-            boolean hasBid = orders.stream().anyMatch(o ->
-                    o.buyer.equalsIgnoreCase(trader.name) && o.item.equals(candidate.id));
-            if (hasAsk || hasBid) continue;
+        Set<String> unavailable = new HashSet<>();
 
+        // Build the active-item index once per trader instead of rescanning all
+        // listings and orders for every market item.
+        for (Listing listing : listings) {
+            if (listing.seller.equalsIgnoreCase(trader.name)) unavailable.add(listing.item);
+        }
+        for (Order order : orders) {
+            if (order.buyer.equalsIgnoreCase(trader.name)) unavailable.add(order.item);
+        }
+
+        for (MarketItem candidate : market.values()) {
+            if (unavailable.contains(candidate.id)) continue;
             int stock = inventory.getOrDefault(candidate.id, 0);
             int target = trader.targetStock(candidate.id, candidate.basePrice);
             double score = trader.score(candidate, stock)
