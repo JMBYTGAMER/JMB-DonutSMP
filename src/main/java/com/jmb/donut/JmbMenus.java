@@ -98,8 +98,8 @@ public final class JmbMenus {
                 .withStyle(Style.EMPTY.withColor(TextColor.fromRgb(MUTED))));
         player.sendSystemMessage(line("------------------------------------------------", MUTED));
 
-        helpRow(player, "Economy", "Check balance", "/balance", GREEN);
-        helpRow(player, "Economy", "Pay a player", "/pay <player> <amount>", GREEN);
+        helpRow(player, "Economy", "Check your or another saved player's balance", "/bal [player]", GREEN);
+        helpRow(player, "Economy", "Pay an online player (500k, 1m, 2.5m)", "/pay <player> <amount>", GREEN);
         helpRow(player, "Trading", "Browse shop", "/shop", GOLD);
         helpRow(player, "Trading", "Buy from shop", "/shop buy <item> <amount>", GOLD);
         helpRow(player, "Trading", "Sell held items", "/sell <item> <amount>", GOLD);
