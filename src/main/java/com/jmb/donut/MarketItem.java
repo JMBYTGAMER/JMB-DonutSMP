@@ -21,11 +21,11 @@ public final class MarketItem {
         return previousPrice <= 0 ? 0.0 : (price - previousPrice) / previousPrice;
     }
 
+    /** Records completed trade statistics only; callers update demand/supply by transaction type. */
     public void recordTrade(int amount) {
+        if (amount <= 0) return;
         trades++;
-        volume += Math.max(0, amount);
-        demand += Math.max(0, amount) * 0.18;
-        supply += Math.max(0, amount) * 0.12;
+        volume += amount;
     }
 
     public void update(double floor, double ceiling) {
