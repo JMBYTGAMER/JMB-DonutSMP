@@ -1391,6 +1391,14 @@ public final class JmbMarket {
         }
     }
 
+    private static int countProperty(Properties properties, String key, int maximum) {
+        int count = Integer.parseInt(properties.getProperty(key, "0"));
+        if (count < 0 || count > maximum) {
+            throw new IllegalStateException("Invalid saved record count for " + key + ": " + count);
+        }
+        return count;
+    }
+
     private void loadFrom(Path source) throws Exception {
         Properties properties = new Properties();
         try (InputStream input = Files.newInputStream(source)) {
@@ -1469,8 +1477,7 @@ public final class JmbMarket {
                 }
             }
 
-            int aiPlayerCount = Math.max(0, Math.min(aiPlayers.size(),
-                    Integer.parseInt(properties.getProperty("aiPlayers.count", "0"))));
+            int aiPlayerCount = countProperty(properties, "aiPlayers.count", aiPlayers.size());
             for (int i = 0; i < Math.min(aiPlayerCount, aiPlayers.size()); i++) {
                 OfflinePlayerAI ai = aiPlayers.get(i);
                 String key = "aiPlayer." + i + ".";
@@ -1482,8 +1489,7 @@ public final class JmbMarket {
                         || !Double.isFinite(ai.balance) || ai.balance < 0) {
                     throw new IllegalStateException("Invalid AI survivor data: " + ai.name);
                 }
-                int lootCount = Math.max(0, Math.min(256,
-                        Integer.parseInt(properties.getProperty(key + "loot.count", "0"))));
+                int lootCount = countProperty(properties, key + "loot.count", 256);
                 for (int lootIndex = 0; lootIndex < lootCount; lootIndex++) {
                     String lootKey = key + "loot." + lootIndex + ".";
                     String itemId = properties.getProperty(lootKey + "item");
@@ -1492,8 +1498,7 @@ public final class JmbMarket {
                 }
             }
 
-            int accountCount = Math.max(0, Math.min(10000,
-                    Integer.parseInt(properties.getProperty("accounts.count", "0"))));
+            int accountCount = countProperty(properties, "accounts.count", 10000);
             for (int i = 0; i < accountCount; i++) {
                 String key = "account." + i + ".";
                 UUID uuid = UUID.fromString(properties.getProperty(key + "uuid"));
@@ -1525,8 +1530,7 @@ public final class JmbMarket {
                 }
             }
 
-            int bountyCount = Math.max(0, Math.min(10000,
-                    Integer.parseInt(properties.getProperty("bounties.count", "0"))));
+            int bountyCount = countProperty(properties, "bounties.count", 10000);
             for (int i = 0; i < bountyCount; i++) {
                 String key = "bounty." + i + ".";
                 UUID target = UUID.fromString(properties.getProperty(key + "target"));
@@ -1535,8 +1539,7 @@ public final class JmbMarket {
                 if (amount > 0) bounties.put(target, amount);
             }
 
-            int listingCount = Math.max(0, Math.min(MAX_ACTIVE_LISTINGS,
-                    Integer.parseInt(properties.getProperty("listings.count", "0"))));
+            int listingCount = countProperty(properties, "listings.count", MAX_ACTIVE_LISTINGS);
             for (int i = 0; i < listingCount; i++) {
                 String key = "listing." + i + ".";
                 String sellerName = properties.getProperty(key + "seller", "Unknown");
@@ -1566,8 +1569,7 @@ public final class JmbMarket {
                 ));
             }
 
-            int orderCount = Math.max(0, Math.min(MAX_ACTIVE_ORDERS,
-                    Integer.parseInt(properties.getProperty("orders.count", "0"))));
+            int orderCount = countProperty(properties, "orders.count", MAX_ACTIVE_ORDERS);
             for (int i = 0; i < orderCount; i++) {
                 String key = "order." + i + ".";
                 String buyer = properties.getProperty(key + "buyer");
@@ -1619,8 +1621,7 @@ public final class JmbMarket {
             for (Order order : orders) maxRecordId = Math.max(maxRecordId, order.id);
             nextId = Math.max(nextId, maxRecordId + 1L);
 
-            int mailCount = Math.max(0, Math.min(10000,
-                    Integer.parseInt(properties.getProperty("mail.count", "0"))));
+            int mailCount = countProperty(properties, "mail.count", 10000);
             for (int i = 0; i < mailCount; i++) {
                 String key = "mail." + i + ".";
                 int mailAmount = Integer.parseInt(properties.getProperty(key + "amount"));
